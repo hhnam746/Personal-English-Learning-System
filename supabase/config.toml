@@ -8,6 +8,7 @@ additional_redirect_urls = [
   "http://localhost:5173/**"
 ]
 enable_signup = true
+enable_anonymous_sign_ins = true
 
 [auth.email]
 enable_signup = true

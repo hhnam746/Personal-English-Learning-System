@@ -1,12 +1,17 @@
-import { Suspense } from 'react'
+import { Suspense, useEffect } from 'react'
 import { MotionConfig } from 'motion/react'
 import { AnimateUIProvider } from '@animate-ui/react/provider'
 import { LoadingState } from '@/components/query-state'
 import { Outlet } from 'react-router-dom'
 import { Toaster } from '@/components/ui/sonner'
 import ReactQueryProvider from '@/lib/react-query'
+import { useAuthStore } from '@/features/auth/auth.store'
 
 export default function AppLayout() {
+  useEffect(() => {
+    void useAuthStore.getState().initialize()
+  }, [])
+
   return (
     <MotionConfig
       reducedMotion="user"
