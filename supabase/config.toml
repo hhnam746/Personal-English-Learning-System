@@ -1,0 +1,15 @@
+project_id = "oklgplwtpexmrtjfbsro"
+
+[auth]
+enabled = true
+site_url = "https://personal-english-learning-system.vercel.app"
+additional_redirect_urls = [
+  "https://personal-english-learning-system.vercel.app/**",
+  "http://localhost:5173/**"
+]
+enable_signup = true
+
+[auth.email]
+enable_signup = true
+enable_confirmations = false
+double_confirm_changes = false
