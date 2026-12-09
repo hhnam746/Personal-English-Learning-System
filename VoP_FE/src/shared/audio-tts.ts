@@ -48,22 +48,18 @@ export function stopAllTTS(): void {
 
 async function fetchNeuralAudioUrl(
   text: string,
-  locale: string,
-  gender: 'female' | 'male',
-  rate: number
+  locale: string
 ): Promise<string> {
-  const cacheKey = `${locale}|${gender}|${rate.toFixed(2)}|${text}`
+  const cacheKey = `${locale}|${text}`
   const existing = audioBlobCache.get(cacheKey)
   if (existing) return existing
 
   const controller = new AbortController()
-  const timeout = window.setTimeout(() => controller.abort(), 5000)
+  const timeout = window.setTimeout(() => controller.abort(), 6000)
   try {
     const params = new URLSearchParams({
       text: text.slice(0, 500),
-      lang: locale,
-      gender,
-      rate: String(rate)
+      lang: locale
     })
     const res = await fetch(`/api/tts?${params.toString()}`, {
       signal: controller.signal
@@ -90,9 +86,10 @@ async function fetchNeuralAudioUrl(
   }
 }
 
-function playHtmlAudioUrl(url: string): Promise<void> {
+function playHtmlAudioUrl(url: string, rate = 1): Promise<void> {
   return new Promise((resolve, reject) => {
     const audio = new Audio(url)
+    audio.playbackRate = Math.min(1.5, Math.max(0.6, rate))
     activeHtmlAudio = audio
     audio.onended = () => {
       if (activeHtmlAudio === audio) activeHtmlAudio = null
@@ -196,7 +193,7 @@ export async function playTTS(
   stopAllTTS()
 
   const locale = resolveLocale(language)
-  const { gender, useNeuralTts } = useTtsStore.getState()
+  const { useNeuralTts } = useTtsStore.getState()
   const effectiveRate = rate ?? (locale.startsWith('ja') ? 0.92 : 0.98)
 
   if (
@@ -206,13 +203,8 @@ export async function playTTS(
     navigator.onLine
   ) {
     try {
-      const audioUrl = await fetchNeuralAudioUrl(
-        text,
-        locale,
-        gender,
-        effectiveRate
-      )
-      await playHtmlAudioUrl(audioUrl)
+      const audioUrl = await fetchNeuralAudioUrl(text, locale)
+      await playHtmlAudioUrl(audioUrl, effectiveRate)
       return
     } catch {
       // Gracefully fall back to ranked Web Speech API

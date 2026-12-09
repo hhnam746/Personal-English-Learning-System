@@ -1,91 +1,234 @@
-import { Communicate } from 'edge-tts-universal'
+export const maxDuration = 15
 
-export const maxDuration = 25
+const USER_AGENT =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
 
-type VoiceGender = 'female' | 'male'
-
-const VOICE_TABLE: Record<string, Record<VoiceGender, string>> = {
-  'en-US': { female: 'en-US-AriaNeural', male: 'en-US-GuyNeural' },
-  'en-GB': { female: 'en-GB-SoniaNeural', male: 'en-GB-RyanNeural' },
-  'ja-JP': { female: 'ja-JP-NanamiNeural', male: 'ja-JP-KeitaNeural' },
-  'es-ES': { female: 'es-ES-ElviraNeural', male: 'es-ES-AlvaroNeural' },
-  'es-MX': { female: 'es-MX-DaliaNeural', male: 'es-MX-JorgeNeural' },
-  'it-IT': { female: 'it-IT-ElsaNeural', male: 'it-IT-DiegoNeural' },
-  'vi-VN': { female: 'vi-VN-HoaiMyNeural', male: 'vi-VN-NamMinhNeural' }
+const GOOGLE_LOCALE_MAP: Record<string, string> = {
+  en: 'en-US',
+  'en-us': 'en-US',
+  'en-gb': 'en-GB',
+  ja: 'ja',
+  'ja-jp': 'ja',
+  es: 'es-ES',
+  'es-es': 'es-ES',
+  'es-mx': 'es-MX',
+  it: 'it',
+  'it-it': 'it',
+  vi: 'vi',
+  'vi-vn': 'vi'
 }
 
-function resolveVoice(lang: string, gender: VoiceGender): string {
-  if (VOICE_TABLE[lang]) {
-    return VOICE_TABLE[lang][gender]
+function normalizeLocale(rawLang: string | null): string {
+  const key = (rawLang || 'en-US').trim().toLowerCase()
+  return GOOGLE_LOCALE_MAP[key] ?? 'en-US'
+}
+
+interface DictionaryPhonetic {
+  audio?: string
+}
+
+interface DictionaryEntry {
+  phonetics?: DictionaryPhonetic[]
+}
+
+async function fetchHumanEnglishWordMp3(
+  word: string,
+  locale: string
+): Promise<ArrayBuffer | null> {
+  if (!locale.startsWith('en-')) return null
+  if (!/^[a-zA-Z][a-zA-Z'-]{0,48}$/.test(word)) return null
+
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 1800)
+
+  try {
+    const dictRes = await fetch(
+      `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word.toLowerCase())}`,
+      {
+        signal: controller.signal,
+        headers: { 'User-Agent': USER_AGENT }
+      }
+    )
+    if (!dictRes.ok) return null
+
+    const entries = (await dictRes.json()) as DictionaryEntry[]
+    const audioUrls = entries
+      .flatMap((entry) => entry.phonetics ?? [])
+      .map((phonetic) => phonetic.audio?.trim() || '')
+      .filter((url) => url.startsWith('http'))
+
+    if (audioUrls.length === 0) return null
+
+    const preferUk = locale === 'en-GB'
+    const preferred =
+      audioUrls.find((url) =>
+        preferUk ? url.includes('-uk.') : url.includes('-us.')
+      ) ??
+      audioUrls.find((url) =>
+        preferUk ? url.includes('-uk') : !url.includes('-uk')
+      ) ??
+      audioUrls[0]
+
+    const audioRes = await fetch(preferred, {
+      signal: controller.signal,
+      headers: { 'User-Agent': USER_AGENT }
+    })
+    if (!audioRes.ok) return null
+
+    const buf = await audioRes.arrayBuffer()
+    if (buf.byteLength < 800) return null
+    return buf
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
   }
-  const short = lang.slice(0, 2).toLowerCase()
-  const fallbackKey =
-    short === 'ja'
-      ? 'ja-JP'
-      : short === 'es'
-        ? 'es-ES'
-        : short === 'it'
-          ? 'it-IT'
-          : short === 'vi'
-            ? 'vi-VN'
-            : 'en-US'
-  return VOICE_TABLE[fallbackKey][gender]
 }
 
-function formatEdgeRate(rateNum: number): string {
-  if (Number.isNaN(rateNum)) return '+0%'
-  const clamped = Math.min(1.5, Math.max(0.5, rateNum))
-  const pct = Math.round((clamped - 1) * 100)
-  return pct >= 0 ? `+${pct}%` : `${pct}%`
+function splitTextIntoChunks(text: string, maxLen = 180): string[] {
+  if (text.length <= maxLen) return [text]
+
+  const chunks: string[] = []
+  let remaining = text.trim()
+
+  while (remaining.length > maxLen) {
+    const slice = remaining.slice(0, maxLen)
+    let splitIdx = -1
+
+    for (const sep of ['.', '!', '?', '。', '！', '？', ';', ',', '、', ' ']) {
+      const idx = slice.lastIndexOf(sep)
+      if (idx > maxLen * 0.4) {
+        splitIdx = idx + 1
+        break
+      }
+    }
+
+    if (splitIdx <= 0) {
+      splitIdx = maxLen
+    }
+
+    const head = remaining.slice(0, splitIdx).trim()
+    if (head) chunks.push(head)
+    remaining = remaining.slice(splitIdx).trim()
+  }
+
+  if (remaining) chunks.push(remaining)
+  return chunks
+}
+
+async function fetchGoogleTtsChunk(
+  chunk: string,
+  tl: string,
+  signal: AbortSignal
+): Promise<ArrayBuffer> {
+  const url = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(
+    chunk
+  )}&tl=${encodeURIComponent(tl)}&client=tw-ob`
+
+  const res = await fetch(url, {
+    signal,
+    headers: {
+      'User-Agent': USER_AGENT,
+      Referer: 'https://translate.google.com/'
+    }
+  })
+
+  if (!res.ok) {
+    throw new Error(`Upstream TTS status ${res.status}`)
+  }
+
+  const contentType = res.headers.get('content-type') || ''
+  if (!contentType.startsWith('audio/')) {
+    throw new Error(`Unexpected upstream content-type: ${contentType}`)
+  }
+
+  const buf = await res.arrayBuffer()
+  if (buf.byteLength === 0) {
+    throw new Error('Empty upstream TTS audio buffer')
+  }
+
+  return buf
+}
+
+async function fetchGoogleTtsMp3(
+  text: string,
+  tl: string
+): Promise<ArrayBuffer> {
+  const chunks = splitTextIntoChunks(text, 180)
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 4500)
+
+  try {
+    const parts: ArrayBuffer[] = []
+    for (const chunk of chunks) {
+      const part = await fetchGoogleTtsChunk(chunk, tl, controller.signal)
+      parts.push(part)
+    }
+
+    if (parts.length === 1) {
+      return parts[0]
+    }
+
+    const totalBytes = parts.reduce((sum, part) => sum + part.byteLength, 0)
+    const combined = new ArrayBuffer(totalBytes)
+    const view = new Uint8Array(combined)
+    let offset = 0
+    for (const part of parts) {
+      view.set(new Uint8Array(part), offset)
+      offset += part.byteLength
+    }
+    return combined
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 export async function GET(request: Request): Promise<Response> {
-  try {
-    const url = new URL(request.url)
-    const rawText = (url.searchParams.get('text') || '').trim()
-    if (!rawText) {
-      return new Response(JSON.stringify({ error: 'Missing text parameter' }), {
-        status: 400,
-        headers: { 'Content-Type': 'application/json' }
-      })
-    }
+  const { searchParams } = new URL(request.url)
+  const rawText = (searchParams.get('text') || '').trim()
 
-    const text = rawText.slice(0, 500)
-    const lang = url.searchParams.get('lang') || 'en-US'
-    const gender: VoiceGender =
-      url.searchParams.get('gender') === 'male' ? 'male' : 'female'
-    const rateNum = Number(url.searchParams.get('rate') || '1')
+  if (!rawText) {
+    return new Response(JSON.stringify({ error: 'Missing text parameter' }), {
+      status: 400,
+      headers: { 'content-type': 'application/json' }
+    })
+  }
 
-    const voice = resolveVoice(lang, gender)
-    const rate = formatEdgeRate(rateNum)
+  const text = rawText.slice(0, 500)
+  const locale = normalizeLocale(searchParams.get('lang'))
 
-    const tts = new Communicate(text, { voice, rate })
-    const chunks: Buffer[] = []
-
-    for await (const chunk of tts.stream()) {
-      if (chunk.type === 'audio' && chunk.data) {
-        chunks.push(Buffer.from(chunk.data))
-      }
-    }
-
-    const audioBuffer = Buffer.concat(chunks)
-    if (!audioBuffer.length) {
-      throw new Error('Empty audio stream received from upstream TTS')
-    }
-
-    return new Response(new Uint8Array(audioBuffer), {
+  // Tier 1: Real human native MP3 for single English words (fast 1.8s timeout)
+  const humanAudio = await fetchHumanEnglishWordMp3(text, locale)
+  if (humanAudio) {
+    return new Response(humanAudio, {
       status: 200,
       headers: {
-        'Content-Type': 'audio/mpeg',
-        'Content-Length': String(audioBuffer.length),
-        'Cache-Control': 'public, s-maxage=31536000, max-age=86400, immutable'
+        'content-type': 'audio/mpeg',
+        'x-tts-tier': 'human-dictionary',
+        'cache-control': 'public, s-maxage=31536000, max-age=86400, immutable'
+      }
+    })
+  }
+
+  // Tier 2: Fast Google TTS MP3 proxy with chunk concatenation
+  try {
+    const ttsAudio = await fetchGoogleTtsMp3(text, locale)
+    return new Response(ttsAudio, {
+      status: 200,
+      headers: {
+        'content-type': 'audio/mpeg',
+        'x-tts-tier': 'google-tts',
+        'cache-control': 'public, s-maxage=31536000, max-age=86400, immutable'
       }
     })
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'TTS synthesis failed'
-    return new Response(JSON.stringify({ error: msg }), {
+    const message = err instanceof Error ? err.message : 'TTS proxy failed'
+    return new Response(JSON.stringify({ error: message }), {
       status: 502,
-      headers: { 'Content-Type': 'application/json' }
+      headers: {
+        'content-type': 'application/json',
+        'cache-control': 'no-store'
+      }
     })
   }
 }
