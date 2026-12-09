@@ -237,6 +237,9 @@ export function VocabularyForm({
     defaultValues: {
       term: source?.term || '',
       ipa: source?.ipa || '',
+      mnemonicNote: source?.mnemonicNote || '',
+      collocationsText: source?.collocations?.join(', ') || '',
+      wordFamilyText: source?.wordFamily?.join(', ') || '',
       imageUrl: source?.imageUrl || '',
       audioUrl: source?.audioUrl || '',
       meanings: source?.meanings.length ? source.meanings.map((m, i) => ({
@@ -284,6 +287,15 @@ export function VocabularyForm({
                   ipa: values.ipa || null,
                   imageUrl: values.imageUrl || null,
                   audioUrl: values.audioUrl || null,
+                  mnemonicNote: values.mnemonicNote?.trim() || null,
+                  collocations: (values.collocationsText || '')
+                    .split(',')
+                    .map((s) => s.trim())
+                    .filter(Boolean),
+                  wordFamily: (values.wordFamilyText || '')
+                    .split(',')
+                    .map((s) => s.trim())
+                    .filter(Boolean),
                   meanings: values.meanings.map((m, meaningIndex) => ({
                     ...m,
                     partOfSpeech: m.partOfSpeech || null,
@@ -376,6 +388,22 @@ export function VocabularyForm({
               <TextField
                 name="imageUrl"
                 label="Link ảnh minh họa (URL hình ảnh đoán nghĩa)"
+              />
+              <TextField
+                name="collocationsText"
+                label="Cụm từ tự nhiên (Collocations, phân tách bằng dấu phẩy)"
+                placeholder="VD: make a decision, deeply resilient, bounce back"
+              />
+              <TextField
+                name="wordFamilyText"
+                label="Họ từ liên quan (Word Family)"
+                placeholder="VD: resilience (n), resiliently (adv)"
+              />
+              <TextField
+                name="mnemonicNote"
+                label="Mẹo ghi nhớ cá nhân (Mnemonic)"
+                placeholder="VD: Liên tưởng re- (lại) + silire (nhảy bật lên) -> bật dậy kiên cường"
+                multiline
               />
               {methods.watch('imageUrl') && (
                 <div className="flex items-center gap-3 p-2.5 rounded-xl bg-card/60 border border-border/40">

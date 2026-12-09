@@ -26,6 +26,8 @@ export interface Session {
     ipa: string | null
     imageUrl?: string | null
     language?: string
+    mnemonicNote?: string | null
+    collocations?: string[]
   }[]
 }
 

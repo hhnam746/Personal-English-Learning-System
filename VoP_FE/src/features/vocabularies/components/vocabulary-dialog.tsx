@@ -285,6 +285,43 @@ export function VocabularyDialog() {
                         ? `Lịch ôn: ${new Date(word.nextReviewAt).toLocaleString('vi-VN')}`
                         : 'Chưa bắt đầu học'}
                   </p>
+                  {((word.collocations && word.collocations.length > 0) ||
+                    (word.wordFamily && word.wordFamily.length > 0) ||
+                    word.mnemonicNote) && (
+                    <div className="my-3 p-3 rounded-2xl bg-muted/40 border border-border/50 space-y-2 text-xs">
+                      {word.collocations && word.collocations.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 items-center">
+                          <span className="font-bold text-muted-foreground mr-1">Cụm từ:</span>
+                          {word.collocations.map((col) => (
+                            <span
+                              key={col}
+                              className="px-2 py-0.5 rounded-lg bg-[#FD5F01]/10 text-[#FD5F01] font-medium"
+                            >
+                              {col}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {word.wordFamily && word.wordFamily.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 items-center">
+                          <span className="font-bold text-muted-foreground mr-1">Họ từ:</span>
+                          {word.wordFamily.map((wf) => (
+                            <span
+                              key={wf}
+                              className="px-2 py-0.5 rounded-lg bg-card border border-border/60 text-foreground"
+                            >
+                              {wf}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {word.mnemonicNote && (
+                        <p className="text-amber-700 dark:text-amber-300 bg-amber-500/10 rounded-xl p-2">
+                          💡 <strong>Mẹo nhớ:</strong> {word.mnemonicNote}
+                        </p>
+                      )}
+                    </div>
+                  )}
                   <WordHistory key={word.id} id={word.id} />
                   <div className="form-actions">
                     <Button

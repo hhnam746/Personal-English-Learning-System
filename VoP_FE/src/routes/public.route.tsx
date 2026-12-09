@@ -48,6 +48,18 @@ export const publicRoutes: RouteObject[] = [
         })
       },
       {
+        path: 'reader',
+        lazy: async () => ({
+          Component: (await import('@/pages/reader.page')).default
+        })
+      },
+      {
+        path: 'podcast',
+        lazy: async () => ({
+          Component: (await import('@/pages/podcast.page')).default
+        })
+      },
+      {
         path: 'progress',
         lazy: async () => ({
           Component: (await import('@/pages/progress.page')).default

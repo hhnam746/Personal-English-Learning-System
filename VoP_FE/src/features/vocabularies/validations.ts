@@ -26,6 +26,9 @@ export const vocabularySchema = z
       .min(1, 'Nhập từ tiếng Anh')
       .max(255, 'Tối đa 255 ký tự'),
     ipa: optionalText(160),
+    mnemonicNote: optionalText(1000).optional(),
+    collocationsText: optionalText(1000).optional(),
+    wordFamilyText: optionalText(1000).optional(),
     imageUrl: z
       .string()
       .optional()

@@ -10,7 +10,7 @@ import vocabularyService from '@/features/vocabularies/services'
 import type { Vocabulary } from '@/features/vocabularies/types'
 import type { Answer, Attempt, Question, QuestionType, Session } from './types'
 
-export type PracticeFocusMode = 'smart' | 'due' | 'leech' | 'new'
+export type PracticeFocusMode = 'smart' | 'quick' | 'due' | 'leech' | 'new'
 
 export interface PracticeStartOptions {
   audioEnabled: boolean
@@ -261,6 +261,8 @@ interface SessionWordDbRow {
     ipa: string | null
     image_url: string | null
     language: string
+    mnemonic_note?: string | null
+    collocations?: string[] | null
     vocabulary_meanings: { id: string; meaning_vi: string }[]
   } | null
 }
@@ -300,7 +302,9 @@ function mapSession(row: {
       term: sw.vocabularies?.term || '',
       ipa: sw.vocabularies?.ipa ?? null,
       imageUrl: sw.vocabularies?.image_url ?? null,
-      language: sw.vocabularies?.language
+      language: sw.vocabularies?.language,
+      mnemonicNote: sw.vocabularies?.mnemonic_note ?? null,
+      collocations: sw.vocabularies?.collocations ?? []
     }
   })
 
@@ -326,7 +330,7 @@ const practiceService = {
         id, status, started_at, finished_at,
         session_words (
           id, vocabulary_id, meaning_id, source, level_at_start, position, question_plan, is_legacy,
-          vocabularies ( term, ipa, image_url, language, vocabulary_meanings ( id, meaning_vi ) )
+          vocabularies ( term, ipa, image_url, language, mnemonic_note, collocations, vocabulary_meanings ( id, meaning_vi ) )
         )
       `
       )
@@ -436,7 +440,14 @@ const practiceService = {
 
     let selected: { vocab: Vocabulary; source: 'due_review' | 'new_word' | 'extra_practice' }[]
 
-    if (focusMode === 'due') {
+    if (focusMode === 'quick') {
+      selected = [...due, ...fresh]
+        .slice(0, 5)
+        .map((vocab) => ({
+          vocab,
+          source: vocab.level > 0 ? ('due_review' as const) : ('new_word' as const)
+        }))
+    } else if (focusMode === 'due') {
       selected = due.slice(0, 10).map((vocab) => ({ vocab, source: 'due_review' }))
     } else if (focusMode === 'leech') {
       selected = leeches.slice(0, 10).map((vocab) => ({ vocab, source: 'due_review' }))
@@ -514,7 +525,7 @@ const practiceService = {
         id, status, started_at, finished_at,
         session_words (
           id, vocabulary_id, meaning_id, source, level_at_start, position, question_plan, is_legacy,
-          vocabularies ( term, ipa, image_url, language, vocabulary_meanings ( id, meaning_vi ) )
+          vocabularies ( term, ipa, image_url, language, mnemonic_note, collocations, vocabulary_meanings ( id, meaning_vi ) )
         )
       `
       )

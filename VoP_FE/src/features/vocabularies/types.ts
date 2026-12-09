@@ -28,6 +28,9 @@ export interface Vocabulary {
   ipa: string | null
   audioUrl: string | null
   imageUrl?: string | null
+  mnemonicNote?: string | null
+  collocations?: string[]
+  wordFamily?: string[]
   createdAt: string
   updatedAt: string
   meanings: Meaning[]
@@ -48,6 +51,9 @@ export interface VocabularyInput {
   ipa: string | null
   audioUrl: string | null
   imageUrl?: string | null
+  mnemonicNote?: string | null
+  collocations?: string[]
+  wordFamily?: string[]
   meanings: Meaning[]
 }
 

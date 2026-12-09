@@ -19,6 +19,7 @@ import { Input } from '@/components/ui/input'
 import { SpeakButton } from '@/components/speak-button'
 import { LANGUAGE_VOICE_MAP, playTTS } from '@/shared/audio-tts'
 import { scorePronunciation } from '@/lib/srs-engine'
+import { playTap } from '@/lib/sound-fx'
 import { useLanguageStore } from '@/lib/zustand/language.store'
 import type { Question, Answer, QuestionType } from '../types'
 
@@ -109,7 +110,10 @@ export function QuestionForm({
   advancing,
   ipa,
   imageUrl,
-  targetWord
+  targetWord,
+  mnemonicNote,
+  collocations,
+  combo = 0
 }: {
   question: Question
   pending: boolean
@@ -121,6 +125,9 @@ export function QuestionForm({
   ipa?: string | null
   imageUrl?: string | null
   targetWord?: string
+  mnemonicNote?: string | null
+  collocations?: string[]
+  combo?: number
 }) {
   const { currentLanguage } = useLanguageStore()
   const inputRef = useRef<HTMLInputElement>(null)
@@ -220,6 +227,7 @@ export function QuestionForm({
   // Tile click handling for "Ghép chữ" mode
   const handleTileClick = (tile: LetterTile) => {
     if (feedback || pending) return
+    playTap()
     setSelectedTileIds((prev) => {
       const next = [...prev, tile.id]
       const newAnswer = next
@@ -335,25 +343,32 @@ export function QuestionForm({
             : exerciseLabels[question.type]}
         </div>
 
-        {/* Speed Challenge Toggle */}
-        <button
-          type="button"
-          onClick={() => {
-            setSpeedChallenge((prev) => {
-              if (!prev) setTimeLeft(15)
-              return !prev
-            })
-          }}
-          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold transition-all cursor-pointer border ${
-            speedChallenge
-              ? 'bg-amber-500/15 border-amber-500 text-amber-600 dark:text-amber-400 shadow-sm'
-              : 'bg-card/60 hover:bg-muted/80 border-border/50 text-muted-foreground'
-          }`}
-          title="Bật/tắt chế độ phản xạ nhanh 15 giây"
-        >
-          <Zap className={`w-3.5 h-3.5 ${speedChallenge ? 'text-amber-500 fill-amber-500' : ''}`} />
-          {speedChallenge ? `⚡ ${timeLeft}s` : 'Phản xạ (15s)'}
-        </button>
+        <div className="flex items-center gap-2">
+          {combo >= 2 && (
+            <span className="px-2.5 py-1 rounded-xl text-xs font-extrabold bg-[#FD5F01]/15 text-[#FD5F01] animate-in zoom-in-90">
+              🔥 Combo x{combo}
+            </span>
+          )}
+          {/* Speed Challenge Toggle */}
+          <button
+            type="button"
+            onClick={() => {
+              setSpeedChallenge((prev) => {
+                if (!prev) setTimeLeft(15)
+                return !prev
+              })
+            }}
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold transition-all cursor-pointer border ${
+              speedChallenge
+                ? 'bg-amber-500/15 border-amber-500 text-amber-600 dark:text-amber-400 shadow-sm'
+                : 'bg-card/60 hover:bg-muted/80 border-border/50 text-muted-foreground'
+            }`}
+            title="Bật/tắt chế độ phản xạ nhanh 15 giây"
+          >
+            <Zap className={`w-3.5 h-3.5 ${speedChallenge ? 'text-amber-500 fill-amber-500' : ''}`} />
+            {speedChallenge ? `⚡ ${timeLeft}s` : 'Phản xạ (15s)'}
+          </button>
+        </div>
       </div>
 
       {/* Speed Timer Countdown Bar */}
@@ -756,7 +771,19 @@ export function QuestionForm({
                 Đáp án: <strong>{feedback.correctAnswer}</strong>
               </p>
               {!feedback.isCorrect && (
-                <small>Ghi nhớ đáp án rồi tiếp tục luyện tập.</small>
+                <>
+                  <small>Ghi nhớ đáp án rồi tiếp tục luyện tập.</small>
+                  {mnemonicNote && (
+                    <small className="block mt-1 text-amber-700 dark:text-amber-300 font-medium">
+                      💡 Mẹo nhớ: {mnemonicNote}
+                    </small>
+                  )}
+                  {collocations && collocations.length > 0 && (
+                    <small className="block mt-0.5 text-muted-foreground">
+                      Cụm từ hay dùng: {collocations.join(' · ')}
+                    </small>
+                  )}
+                </>
               )}
             </div>
           </div>

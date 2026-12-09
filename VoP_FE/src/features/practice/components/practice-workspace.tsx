@@ -24,11 +24,14 @@ import { usePractice } from '@/features/practice/hooks/use-practice'
 import type { PracticeFocusMode } from '@/features/practice/services'
 import { WordHistory } from '@/features/vocabularies/components/word-history'
 import { QuestionForm } from '@/features/practice/components/question-form'
+import { playCelebration, playCorrect, playWrong } from '@/lib/sound-fx'
+
 export function PracticeWorkspace() {
   const { sessionId: activeSession, setSession } = usePracticeStore()
   const [params, setParams] = useSearchParams()
   const id = params.get('session') || ''
   const questions = params.get('questions') === '1'
+  const urlMode = params.get('mode')
   const [audio, setAudio] = useState(true)
   const [speaking, setSpeaking] = useState(() => {
     if (typeof window === 'undefined') return false
@@ -38,7 +41,10 @@ export function PracticeWorkspace() {
     }
     return Boolean(w.SpeechRecognition || w.webkitSpeechRecognition)
   })
-  const [focusMode, setFocusMode] = useState<PracticeFocusMode>('smart')
+  const [focusMode, setFocusMode] = useState<PracticeFocusMode>(
+    urlMode === 'quick' ? 'quick' : 'smart'
+  )
+  const [combo, setCombo] = useState(0)
   const [confirmQuit, setConfirmQuit] = useState(false)
   const quitButton = useRef<HTMLButtonElement>(null)
   const data = usePractice(id, questions)
@@ -110,6 +116,7 @@ export function PracticeWorkspace() {
               {(
                 [
                   ['smart', 'Thông minh'],
+                  ['quick', 'Nhanh 2 phút (5 từ)'],
                   ['due', 'Thời điểm vàng'],
                   ['leech', 'Từ hay quên'],
                   ['new', 'Từ mới']
@@ -458,7 +465,13 @@ export function PracticeWorkspace() {
             className="btn btn-primary"
             disabled={pending}
             onClick={() =>
-              data.complete.mutate(id, { onSuccess: () => setSession('') })
+              data.complete.mutate(id, {
+                onSuccess: () => {
+                  playCelebration()
+                  setCombo(0)
+                  setSession('')
+                }
+              })
             }
           >
             Hoàn thành phiên
@@ -498,10 +511,27 @@ export function PracticeWorkspace() {
               ipa={currentWord?.ipa}
               imageUrl={q.imageUrl || currentWord?.imageUrl}
               targetWord={currentWord?.term}
+              mnemonicNote={currentWord?.mnemonicNote}
+              collocations={currentWord?.collocations}
+              combo={combo}
               pending={data.answer.isPending || data.skipAudio.isPending}
               onSkipAudio={() => data.skipAudio.mutate({ sessionId: id, questionId: q.id })}
               onAnswer={(answer) =>
-                data.answer.mutate({ sessionId: id, questionId: q.id, answer })
+                data.answer.mutate(
+                  { sessionId: id, questionId: q.id, answer },
+                  {
+                    onSuccess: (ans) => {
+                      if (ans.isCorrect) {
+                        const nextCombo = combo + 1
+                        setCombo(nextCombo)
+                        playCorrect(nextCombo)
+                      } else {
+                        setCombo(0)
+                        playWrong()
+                      }
+                    }
+                  }
+                )
               }
               feedback={data.feedback}
               onNext={() => void data.advance()}

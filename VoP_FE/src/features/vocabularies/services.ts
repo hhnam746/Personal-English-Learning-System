@@ -37,6 +37,9 @@ interface DbVocabularyRow {
   phonetic_reading: string | null
   script_type: string | null
   image_url: string | null
+  mnemonic_note?: string | null
+  collocations?: string[] | null
+  word_family?: string[] | null
   term: string
   normalized_term: string
   ipa: string | null
@@ -89,6 +92,9 @@ function mapVocabularyRow(row: DbVocabularyRow): Vocabulary {
     ipa: row.ipa,
     audioUrl: row.audio_url,
     imageUrl: row.image_url,
+    mnemonicNote: row.mnemonic_note ?? null,
+    collocations: row.collocations ?? [],
+    wordFamily: row.word_family ?? [],
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     meanings,
@@ -111,6 +117,7 @@ async function fetchAllUserVocabularies(
     .select(
       `
       id, user_id, language, phonetic_reading, script_type, image_url,
+      mnemonic_note, collocations, word_family,
       term, normalized_term, ipa, audio_url, is_suspended, created_at, updated_at, deleted_at,
       vocabulary_meanings (
         id, meaning_vi, part_of_speech, ipa_override, display_order, deleted_at,
@@ -253,6 +260,7 @@ const vocabularyService = {
       .select(
         `
         id, user_id, language, phonetic_reading, script_type, image_url,
+        mnemonic_note, collocations, word_family,
         term, normalized_term, ipa, audio_url, is_suspended, created_at, updated_at, deleted_at,
         vocabulary_meanings (
           id, meaning_vi, part_of_speech, ipa_override, display_order, deleted_at,
@@ -304,6 +312,9 @@ const vocabularyService = {
           ipa: data.ipa?.trim() || null,
           audio_url: data.audioUrl?.trim() || null,
           image_url: data.imageUrl?.trim() || null,
+          mnemonic_note: data.mnemonicNote?.trim() || null,
+          collocations: data.collocations ?? [],
+          word_family: data.wordFamily ?? [],
           updated_at: nowIso
         })
         .eq('id', id)
@@ -354,7 +365,10 @@ const vocabularyService = {
         script_type: data.scriptType?.trim() || null,
         ipa: data.ipa?.trim() || null,
         audio_url: data.audioUrl?.trim() || null,
-        image_url: data.imageUrl?.trim() || null
+        image_url: data.imageUrl?.trim() || null,
+        mnemonic_note: data.mnemonicNote?.trim() || null,
+        collocations: data.collocations ?? [],
+        word_family: data.wordFamily ?? []
       })
       .select('id')
       .single()

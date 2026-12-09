@@ -15,6 +15,12 @@ import { SpeakButton } from '@/components/speak-button'
 import { LoadingState, ErrorState } from '@/components/query-state'
 import { calculateNextSrs, type SrsRating } from '@/lib/srs-engine'
 import { playTTS } from '@/shared/audio-tts'
+import {
+  playCelebration,
+  playCorrect,
+  playFlip,
+  playWrong
+} from '@/lib/sound-fx'
 import { useFlashcards } from '../hooks/use-flashcards'
 import type { Rating } from '../services'
 import type { Vocabulary } from '@/features/vocabularies/types'
@@ -34,6 +40,20 @@ function Card({
 }) {
   const contentId = useId()
   const meanings = useRef<HTMLSpanElement>(null)
+  const dragStart = useRef<{ x: number; y: number } | null>(null)
+  const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 })
+  const [dragging, setDragging] = useState(false)
+
+  const swipeIntent: SrsRating | null =
+    !flipped
+      ? null
+      : dragOffset.x < -80
+        ? 'again'
+        : dragOffset.x > 80
+          ? 'good'
+          : dragOffset.y < -75
+            ? 'easy'
+            : null
 
   const previews = useMemo(() => {
     const state = {
@@ -51,9 +71,71 @@ function Card({
     }
   }, [word.level, word.easeFactor, word.lapses])
 
+  const handleFlip = () => {
+    if (Math.abs(dragOffset.x) > 12 || Math.abs(dragOffset.y) > 12) return
+    playFlip()
+    onFlipChange(!flipped)
+  }
+
   return (
     <>
-      <div className="flash-bezel">
+      <div
+        className="flash-bezel relative select-none"
+        onPointerDown={(e) => {
+          if (pending) return
+          dragStart.current = { x: e.clientX, y: e.clientY }
+          setDragging(true)
+        }}
+        onPointerMove={(e) => {
+          if (!dragging || !dragStart.current) return
+          const dx = e.clientX - dragStart.current.x
+          const dy = e.clientY - dragStart.current.y
+          if (flipped) {
+            setDragOffset({ x: dx, y: dy })
+          }
+        }}
+        onPointerUp={() => {
+          if (swipeIntent && flipped && !pending) {
+            setDragOffset({ x: 0, y: 0 })
+            setDragging(false)
+            dragStart.current = null
+            onRate(swipeIntent)
+            return
+          }
+          setDragOffset({ x: 0, y: 0 })
+          setDragging(false)
+          dragStart.current = null
+        }}
+        onPointerCancel={() => {
+          setDragOffset({ x: 0, y: 0 })
+          setDragging(false)
+          dragStart.current = null
+        }}
+        style={{
+          transform: `translate3d(${dragOffset.x * 0.45}px, ${dragOffset.y * 0.35}px, 0) rotate(${dragOffset.x * 0.03}deg)`,
+          transition: dragging ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+          touchAction: flipped ? 'none' : 'pan-y'
+        }}
+      >
+        {/* Swipe Intent Overlay Indicator */}
+        {swipeIntent && (
+          <div
+            className={`absolute top-3 left-1/2 -translate-x-1/2 z-20 px-4 py-1.5 rounded-full text-xs font-extrabold shadow-lg pointer-events-none ${
+              swipeIntent === 'again'
+                ? 'bg-rose-500 text-white'
+                : swipeIntent === 'easy'
+                  ? 'bg-emerald-500 text-white'
+                  : 'bg-[#FD5F01] text-white'
+            }`}
+          >
+            {swipeIntent === 'again'
+              ? '← Quên hẳn'
+              : swipeIntent === 'easy'
+                ? '↑ Quá dễ!'
+                : 'Nhớ rồi →'}
+          </div>
+        )}
+
         <Button
           variant="ghost"
           type="button"
@@ -62,7 +144,7 @@ function Card({
           aria-label={flipped ? 'Lật về mặt từ' : 'Lật thẻ xem nghĩa'}
           aria-pressed={flipped}
           aria-describedby={contentId}
-          onClick={() => onFlipChange(!flipped)}
+          onClick={handleFlip}
           onKeyDown={(event) => {
             const content = meanings.current
             if (
@@ -129,9 +211,19 @@ function Card({
                   ))}
                 </span>
               ))}
+              {word.collocations && word.collocations.length > 0 && (
+                <span className="block text-[11px] mt-1.5 text-muted-foreground">
+                  Cụm từ: <strong>{word.collocations.join(' · ')}</strong>
+                </span>
+              )}
+              {word.mnemonicNote && (
+                <span className="block text-[11px] mt-1 px-2 py-1 rounded-lg bg-amber-500/15 text-amber-800 dark:text-amber-200">
+                  💡 {word.mnemonicNote}
+                </span>
+              )}
             </span>
             <span className="flip-prompt">
-              <RotateCcw className="icon" aria-hidden="true" /> Lật về mặt từ
+              <RotateCcw className="icon" aria-hidden="true" /> Vuốt trái (Quên) · phải (Nhớ) · lên (Quá dễ)
             </span>
           </span>
         </Button>
@@ -229,6 +321,9 @@ export function FlashcardStudy({ level }: { level?: number }) {
   const submitRating = (rating: SrsRating) => {
     if (!word || sending.current) return
     sending.current = true
+    if (rating === 'again' || rating === 'hard') playWrong()
+    else playCorrect(rating === 'easy' ? 3 : 1)
+
     rate.mutate(
       {
         id: word.id,
@@ -243,8 +338,12 @@ export function FlashcardStudy({ level }: { level?: number }) {
             [word.meanings[0]?.id ?? word.id]: rating
           }))
           setFlipped(false)
-          if (page < total) setPage(page + 1)
-          else setFinished(true)
+          if (page < total) {
+            setPage(page + 1)
+          } else {
+            playCelebration()
+            setFinished(true)
+          }
         },
         onSettled: () => {
           sending.current = false
@@ -320,6 +419,7 @@ export function FlashcardStudy({ level }: { level?: number }) {
           move(e.key === 'ArrowLeft' ? -1 : 1)
         } else if (e.code === 'Space') {
           e.preventDefault()
+          playFlip()
           setFlipped((f) => !f)
         } else if ((e.key === 'r' || e.key === 'R') && word) {
           e.preventDefault()
@@ -426,7 +526,10 @@ export function FlashcardStudy({ level }: { level?: number }) {
             <Button
               className="btn btn-secondary"
               disabled={rate.isPending}
-              onClick={() => setFinished(true)}
+              onClick={() => {
+                playCelebration()
+                setFinished(true)
+              }}
             >
               Kết thúc lượt ôn
             </Button>
@@ -440,8 +543,7 @@ export function FlashcardStudy({ level }: { level?: number }) {
         </section>
       )}
       <p className="proposal-caption">
-        Phím tắt: <kbd>Space</kbd> lật thẻ · <kbd>1–4</kbd> đánh giá ·{' '}
-        <kbd>R</kbd> phát âm · <kbd>← / →</kbd> chuyển thẻ.
+        Mẹo: Lật thẻ rồi vuốt Trái (Quên) / Phải (Nhớ) / Lên (Quá dễ), hoặc bấm <kbd>Space</kbd>, <kbd>1–4</kbd>, <kbd>R</kbd>.
       </p>
     </div>
   )
