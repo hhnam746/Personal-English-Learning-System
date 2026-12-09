@@ -1,8 +1,20 @@
-import { useId, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, RotateCcw, Check, Layers } from 'lucide-react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  RotateCcw,
+  Check,
+  Layers,
+  Sparkles,
+  AlertTriangle,
+  Volume2
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { SpeakButton } from '@/components/speak-button'
 import { LoadingState, ErrorState } from '@/components/query-state'
+import { calculateNextSrs, type SrsRating } from '@/lib/srs-engine'
+import { playTTS } from '@/shared/audio-tts'
 import { useFlashcards } from '../hooks/use-flashcards'
 import type { Rating } from '../services'
 import type { Vocabulary } from '@/features/vocabularies/types'
@@ -10,15 +22,35 @@ import type { Vocabulary } from '@/features/vocabularies/types'
 function Card({
   word,
   pending,
+  flipped,
+  onFlipChange,
   onRate
 }: {
   word: Vocabulary
   pending: boolean
-  onRate: (rating: Rating) => void
+  flipped: boolean
+  onFlipChange: (flipped: boolean) => void
+  onRate: (rating: SrsRating) => void
 }) {
-  const [flipped, setFlipped] = useState(false)
   const contentId = useId()
   const meanings = useRef<HTMLSpanElement>(null)
+
+  const previews = useMemo(() => {
+    const state = {
+      level: word.level || 0,
+      easeFactor: word.easeFactor ?? 2.5,
+      intervalHours: 0,
+      reps: 0,
+      lapses: word.lapses ?? 0
+    }
+    return {
+      again: calculateNextSrs(state, 'again').intervalLabel,
+      hard: calculateNextSrs(state, 'hard').intervalLabel,
+      good: calculateNextSrs(state, 'good').intervalLabel,
+      easy: calculateNextSrs(state, 'easy').intervalLabel
+    }
+  }, [word.level, word.easeFactor, word.lapses])
+
   return (
     <>
       <div className="flash-bezel">
@@ -30,7 +62,7 @@ function Card({
           aria-label={flipped ? 'Lật về mặt từ' : 'Lật thẻ xem nghĩa'}
           aria-pressed={flipped}
           aria-describedby={contentId}
-          onClick={() => setFlipped(!flipped)}
+          onClick={() => onFlipChange(!flipped)}
           onKeyDown={(event) => {
             const content = meanings.current
             if (
@@ -62,7 +94,10 @@ function Card({
               />
             )}
             <strong id={flipped ? undefined : contentId}>{word.term}</strong>
-            <span className="flash-ipa">{word.ipa || 'Chưa có IPA'}</span>
+            <span className="flash-ipa">
+              {word.phoneticReading ? `${word.phoneticReading} · ` : ''}
+              {word.ipa || 'Chưa có IPA'}
+            </span>
             <span className="flip-prompt">
               <RotateCcw className="icon" aria-hidden="true" />
               Chạm hoặc nhấn Space để lật thẻ
@@ -101,76 +136,155 @@ function Card({
           </span>
         </Button>
       </div>
-      <div className="flash-pronounce">
+
+      <div className="flash-pronounce flex items-center justify-center gap-3">
         <SpeakButton
           term={word.term}
           audioUrl={word.audioUrl}
           language={word.language}
-          text="Nghe phát âm"
+          text="Nghe phát âm [R]"
         />
       </div>
-      <div className={flipped ? 'flash-self' : 'flash-self invisible'}>
+
+      <div
+        className={`grid grid-cols-2 sm:grid-cols-4 gap-2 max-w-xl mx-auto w-full mt-3 transition-opacity ${
+          flipped ? 'opacity-100' : 'opacity-0 pointer-events-none'
+        }`}
+      >
         <Button
-          className="btn btn-secondary"
+          type="button"
+          variant="outline"
           disabled={pending}
-          onClick={() => onRate('forgotten')}
+          onClick={() => onRate('again')}
+          className="h-auto py-2.5 px-3 rounded-2xl border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 flex flex-col gap-0.5 cursor-pointer"
         >
-          <RotateCcw className="icon" />
-          Chưa nhớ
+          <span className="text-xs font-bold">[1] Quên hẳn</span>
+          <span className="text-[10px] opacity-80">{previews.again}</span>
         </Button>
+
         <Button
-          className="btn btn-primary"
+          type="button"
+          variant="outline"
           disabled={pending}
-          onClick={() => onRate('remembered')}
+          onClick={() => onRate('hard')}
+          className="h-auto py-2.5 px-3 rounded-2xl border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 flex flex-col gap-0.5 cursor-pointer"
         >
-          Đã nhớ
-          <span className="btn-icon">
-            <Check className="icon" aria-hidden="true" />
+          <span className="text-xs font-bold">[2] Khó</span>
+          <span className="text-[10px] opacity-80">{previews.hard}</span>
+        </Button>
+
+        <Button
+          type="button"
+          disabled={pending}
+          onClick={() => onRate('good')}
+          className="h-auto py-2.5 px-3 rounded-2xl bg-[#FD5F01] hover:bg-[#e05401] text-white shadow-sm flex flex-col gap-0.5 cursor-pointer"
+        >
+          <span className="text-xs font-bold flex items-center gap-1">
+            <Check className="w-3.5 h-3.5" />
+            [3] Nhớ
           </span>
+          <span className="text-[10px] opacity-90">{previews.good}</span>
+        </Button>
+
+        <Button
+          type="button"
+          variant="outline"
+          disabled={pending}
+          onClick={() => onRate('easy')}
+          className="h-auto py-2.5 px-3 rounded-2xl border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 flex flex-col gap-0.5 cursor-pointer"
+        >
+          <span className="text-xs font-bold">[4] Quá dễ</span>
+          <span className="text-[10px] opacity-80">{previews.easy}</span>
         </Button>
       </div>
     </>
   )
 }
+
 export function FlashcardStudy({ level }: { level?: number }) {
   const [page, setPage] = useState(1)
+  const [flipped, setFlipped] = useState(false)
+  const [updateSrs, setUpdateSrs] = useState(true)
+  const [autoPlay, setAutoPlay] = useState(false)
   const [finished, setFinished] = useState(false)
   const [ratings, setRatings] = useState<Record<string, Rating>>({})
   const sending = useRef(false)
   const { query, rate } = useFlashcards(page, level)
   const word = query.data?.items[0]
   const total = query.data?.totalItems || 0
+
+  useEffect(() => {
+    if (autoPlay && flipped && word) {
+      void playTTS(word.term, word.language || 'en').catch(() => {})
+    }
+  }, [autoPlay, flipped, word])
+
   const move = (delta: number) => {
-    if (!sending.current) setPage(Math.max(1, Math.min(total, page + delta)))
+    if (!sending.current) {
+      setFlipped(false)
+      setPage(Math.max(1, Math.min(total, page + delta)))
+    }
   }
-  if (finished)
+
+  const submitRating = (rating: SrsRating) => {
+    if (!word || sending.current) return
+    sending.current = true
+    rate.mutate(
+      {
+        id: word.id,
+        meaningId: word.meanings[0]?.id,
+        rating,
+        updateSrs
+      },
+      {
+        onSuccess: () => {
+          setRatings((old) => ({
+            ...old,
+            [word.meanings[0]?.id ?? word.id]: rating
+          }))
+          setFlipped(false)
+          if (page < total) setPage(page + 1)
+          else setFinished(true)
+        },
+        onSettled: () => {
+          sending.current = false
+        }
+      }
+    )
+  }
+
+  if (finished) {
+    const vals = Object.values(ratings)
+    const rememberedCount = vals.filter(
+      (r) => r === 'good' || r === 'easy' || r === 'remembered'
+    ).length
+    const forgottenCount = vals.filter(
+      (r) => r === 'again' || r === 'hard' || r === 'forgotten'
+    ).length
+
     return (
       <section className="result-page glass-panel">
         <div className="result-emblem">
           <Layers className="icon" aria-hidden="true" />
         </div>
-        <h2>Đã kết thúc lượt ôn</h2>
-        <p>Kết quả tự đánh giá trong lượt ôn này.</p>
+        <h2>Đã kết thúc lượt ôn Flashcard</h2>
+        <p>Kết quả tự đánh giá & XP trong lượt ôn này.</p>
         <div className="result-metrics glass-inset">
           <div>
-            <strong>
-              {Object.values(ratings).filter((r) => r === 'remembered').length}
-            </strong>
-            <span>thẻ đã nhớ</span>
+            <strong>{rememberedCount}</strong>
+            <span>thẻ đã nhớ / dễ</span>
           </div>
           <div>
-            <strong>
-              {Object.values(ratings).filter((r) => r === 'forgotten').length}
-            </strong>
-            <span>thẻ chưa nhớ</span>
+            <strong>{forgottenCount}</strong>
+            <span>thẻ cần ôn thêm</span>
           </div>
           <div>
-            <strong>{Math.max(0, total - Object.keys(ratings).length)}</strong>
-            <span>thẻ chưa đánh giá</span>
+            <strong>+{vals.length * 5} XP</strong>
+            <span>điểm thưởng hôm nay</span>
           </div>
         </div>
         <Button
-          className="btn btn-primary"
+          className="btn btn-primary cursor-pointer"
           onClick={() => {
             setPage(1)
             setRatings({})
@@ -180,28 +294,64 @@ export function FlashcardStudy({ level }: { level?: number }) {
           Ôn lại bộ thẻ
         </Button>
         <p className="proposal-caption">
-          Level và lịch ôn được giữ nguyên. Tải lại trang bắt đầu lượt ôn mới;
-          các đánh giá đã gửi vẫn được lưu.
+          {updateSrs
+            ? 'Level và lịch Thời điểm vàng của các thẻ đã được cập nhật tự động theo FSRS-lite.'
+            : 'Chế độ ôn tự do đang bật: Level và lịch ôn được giữ nguyên.'}
         </p>
       </section>
     )
+  }
+
   return (
     <div
       className="flashcard-workspace"
+      tabIndex={-1}
       onKeyDown={(e) => {
         if (
           e.altKey ||
           e.ctrlKey ||
           e.metaKey ||
-          e.target instanceof HTMLSelectElement
+          e.target instanceof HTMLSelectElement ||
+          e.target instanceof HTMLInputElement
         )
           return
         if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
           e.preventDefault()
           move(e.key === 'ArrowLeft' ? -1 : 1)
+        } else if (e.code === 'Space') {
+          e.preventDefault()
+          setFlipped((f) => !f)
+        } else if ((e.key === 'r' || e.key === 'R') && word) {
+          e.preventDefault()
+          void playTTS(word.term, word.language || 'en').catch(() => {})
+        } else if (flipped && word) {
+          if (e.key === '1') submitRating('again')
+          else if (e.key === '2') submitRating('hard')
+          else if (e.key === '3') submitRating('good')
+          else if (e.key === '4') submitRating('easy')
         }
       }}
     >
+      {/* Quick Study Preferences */}
+      <div className="flex flex-wrap items-center justify-center gap-4 mb-3 text-xs text-muted-foreground">
+        <label className="inline-flex items-center gap-2 cursor-pointer">
+          <Checkbox
+            checked={updateSrs}
+            onCheckedChange={(v) => setUpdateSrs(v === true)}
+          />
+          <Sparkles className="w-3.5 h-3.5 text-[#FD5F01]" />
+          Cập nhật lịch Thời điểm vàng (SRS)
+        </label>
+        <label className="inline-flex items-center gap-2 cursor-pointer">
+          <Checkbox
+            checked={autoPlay}
+            onCheckedChange={(v) => setAutoPlay(v === true)}
+          />
+          <Volume2 className="w-3.5 h-3.5 text-[#FD5F01]" />
+          Tự phát âm khi lật thẻ
+        </label>
+      </div>
+
       {query.isPending ? (
         <LoadingState />
       ) : query.isError ? (
@@ -213,33 +363,29 @@ export function FlashcardStudy({ level }: { level?: number }) {
               {String(page).padStart(2, '0')}{' '}
               <span className="muted">/ {total}</span>
             </span>
-            <span className={`level-tag level-${word.level}`}>
-              <span />
-              {word.level ? `Level ${word.level}` : 'Chưa học'}
-            </span>
+            <div className="flex items-center gap-2">
+              {word.isLeech && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-400">
+                  <AlertTriangle className="w-3 h-3" />
+                  Khó nhớ
+                </span>
+              )}
+              <span className={`level-tag level-${word.level}`}>
+                <span />
+                {word.level ? `Level ${word.level}` : 'Chưa học'}
+              </span>
+            </div>
           </div>
+
           <Card
             key={word.meanings[0]?.id ?? word.id}
             word={word}
+            flipped={flipped}
+            onFlipChange={setFlipped}
             pending={rate.isPending}
-            onRate={(rating) => {
-              if (sending.current) return
-              sending.current = true
-              rate.mutate(
-                { id: word.id, meaningId: word.meanings[0]?.id, rating },
-                {
-                  onSuccess: () => {
-                    setRatings((old) => ({ ...old, [word.meanings[0]?.id ?? word.id]: rating }))
-                    if (page < total) setPage(page + 1)
-                    else setFinished(true)
-                  },
-                  onSettled: () => {
-                    sending.current = false
-                  }
-                }
-              )
-            }}
+            onRate={submitRating}
           />
+
           <div className="flash-controls">
             <Button
               variant="ghost"
@@ -294,8 +440,8 @@ export function FlashcardStudy({ level }: { level?: number }) {
         </section>
       )}
       <p className="proposal-caption">
-        Flashcard ôn tự do, không thay đổi Level hoặc lịch ôn. Dùng ← / → để
-        chuyển thẻ; thẻ bỏ qua không được tự đánh giá.
+        Phím tắt: <kbd>Space</kbd> lật thẻ · <kbd>1–4</kbd> đánh giá ·{' '}
+        <kbd>R</kbd> phát âm · <kbd>← / →</kbd> chuyển thẻ.
       </p>
     </div>
   )

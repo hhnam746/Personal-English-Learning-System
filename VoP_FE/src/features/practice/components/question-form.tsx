@@ -10,27 +10,47 @@ import {
   Delete,
   Shuffle,
   Volume2,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Mic,
+  MicOff
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { SpeakButton } from '@/components/speak-button'
-import { playTTS } from '@/shared/audio-tts'
+import { LANGUAGE_VOICE_MAP, playTTS } from '@/shared/audio-tts'
+import { scorePronunciation } from '@/lib/srs-engine'
 import { useLanguageStore } from '@/lib/zustand/language.store'
-import type { Question, Answer } from '../types'
+import type { Question, Answer, QuestionType } from '../types'
 
-const exerciseLabels = {
+interface SpeechRecognitionInstance {
+  lang: string
+  interimResults: boolean
+  maxAlternatives: number
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null
+  onerror: (() => void) | null
+  onend: (() => void) | null
+  start: () => void
+  stop: () => void
+}
+
+const exerciseLabels: Record<QuestionType, string> = {
   meaning_mcq: 'CHỌN NGHĨA',
   fill_blank: 'ĐIỀN TỪ',
   listen_choose: 'NGHE VÀ CHỌN',
-  listen_type: 'NGHE VÀ GÕ'
+  listen_type: 'NGHE VÀ GÕ',
+  picture_quiz: 'NHÌN HÌNH ĐOÁN TỪ',
+  word_scramble: 'GHÉP TỪ',
+  speech_check: 'LUYỆN NÓI (MICRO)'
 }
 
-const titles = {
+const titles: Record<QuestionType, string> = {
   meaning_mcq: 'Chọn nghĩa đúng',
   fill_blank: 'Điền từ vào câu',
   listen_choose: 'Nghe và chọn từ',
-  listen_type: 'Nghe và gõ lại từ'
+  listen_type: 'Nghe và gõ lại từ',
+  picture_quiz: 'Nhìn hình chọn từ đúng',
+  word_scramble: 'Ghép các chữ thành từ đúng',
+  speech_check: 'Đọc to từ vựng vào Micro'
 }
 
 interface LetterTile {
@@ -43,6 +63,40 @@ const LANGUAGE_DISTRACTORS: Record<string, string[]> = {
   ja: ['あ', 'い', 'う', 'え', 'お', 'か', 'き', 'く', 'け', 'こ', 'ん', 'た', 'て'],
   es: ['a', 'e', 'o', 'r', 's', 'n', 'á', 'é', 'í', 'ú'],
   it: ['a', 'e', 'i', 'o', 'r', 't', 's', 'à', 'è']
+}
+
+function buildSeededTiles(
+  cleanTarget: string,
+  language: string,
+  questionId: string
+): LetterTile[] {
+  if (!cleanTarget) return []
+  const chars = Array.from(cleanTarget)
+  const distractors = LANGUAGE_DISTRACTORS[language] || LANGUAGE_DISTRACTORS.en
+  let seed = 0
+  for (let i = 0; i < questionId.length; i++) {
+    seed = (seed * 31 + questionId.charCodeAt(i)) >>> 0
+  }
+  const nextRand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0
+    return seed / 0x100000000
+  }
+  const distractorChars: string[] = []
+  for (let i = 0; i < Math.min(3, Math.max(0, 8 - chars.length)); i++) {
+    const randomChar = distractors[Math.floor(nextRand() * distractors.length)]
+    if (randomChar) distractorChars.push(randomChar)
+  }
+
+  const all = [...chars, ...distractorChars].map((char, index) => ({
+    id: `${char}-${index}`,
+    char
+  }))
+
+  for (let i = all.length - 1; i > 0; i--) {
+    const j = Math.floor(nextRand() * (i + 1))
+    ;[all[i], all[j]] = [all[j], all[i]]
+  }
+  return all
 }
 
 export function QuestionForm({
@@ -82,8 +136,27 @@ export function QuestionForm({
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   // Mode for typing questions: 'keyboard' or 'tiles' (Duolingo-style word scramble)
-  const [inputMode, setInputMode] = useState<'keyboard' | 'tiles'>('keyboard')
+  const [inputMode, setInputMode] = useState<'keyboard' | 'tiles'>(
+    question.type === 'word_scramble' ? 'tiles' : 'keyboard'
+  )
   const [selectedTileIds, setSelectedTileIds] = useState<string[]>([])
+  const [listeningMic, setListeningMic] = useState(false)
+  const [spokenResult, setSpokenResult] = useState<{
+    transcript: string
+    score: number
+    passed: boolean
+  } | null>(null)
+  const [speechFallbackTyping, setSpeechFallbackTyping] = useState(false)
+  const speechRecRef = useRef<SpeechRecognitionInstance | null>(null)
+
+  const hasSpeechRecognition = useMemo(() => {
+    if (typeof window === 'undefined') return false
+    const w = window as unknown as {
+      SpeechRecognition?: unknown
+      webkitSpeechRecognition?: unknown
+    }
+    return Boolean(w.SpeechRecognition || w.webkitSpeechRecognition)
+  }, [])
 
   const SPECIAL_CHARS: Record<string, string[]> = {
     es: ['á', 'é', 'í', 'ó', 'ú', 'ñ', 'ü', '¿', '¡'],
@@ -96,34 +169,12 @@ export function QuestionForm({
     return targetWord ? targetWord.trim() : ''
   }, [targetWord])
 
-  const initialTiles = useMemo<LetterTile[]>(() => {
-    if (!cleanTarget) return []
-    // Split target characters
-    const chars = Array.from(cleanTarget)
-    const distractors = LANGUAGE_DISTRACTORS[currentLanguage] || LANGUAGE_DISTRACTORS.en
-    // Add 2-3 distractor letters
-    const distractorChars: string[] = []
-    for (let i = 0; i < Math.min(3, 8 - chars.length); i++) {
-      const randomChar = distractors[Math.floor(Math.random() * distractors.length)]
-      if (randomChar) distractorChars.push(randomChar)
-    }
-
-    const all = [...chars, ...distractorChars].map((char, index) => ({
-      id: `${char}-${index}-${Math.random().toString(36).substring(2, 6)}`,
-      char
-    }))
-
-    // Shuffle
-    return all.sort(() => 0.5 - Math.random())
-  }, [cleanTarget, currentLanguage])
+  const initialTiles = useMemo<LetterTile[]>(
+    () => buildSeededTiles(cleanTarget, currentLanguage, question.id),
+    [cleanTarget, currentLanguage, question.id]
+  )
 
   const [availableTiles, setAvailableTiles] = useState<LetterTile[]>(initialTiles)
-
-  // Keep tiles synchronized when question changes
-  useEffect(() => {
-    setAvailableTiles(initialTiles)
-    setSelectedTileIds([])
-  }, [initialTiles])
 
   // Speed challenge timer countdown
   useEffect(() => {
@@ -132,7 +183,6 @@ export function QuestionForm({
       return
     }
 
-    setTimeLeft(15)
     timerRef.current = setInterval(() => {
       setTimeLeft((prev) => {
         if (prev <= 1) {
@@ -209,11 +259,57 @@ export function QuestionForm({
   }
 
   const listening = question.type.startsWith('listen')
+  const isSpeechCheck = question.type === 'speech_check' && !speechFallbackTyping
   const Icon = listening
     ? Headphones
-    : question.type === 'fill_blank'
-      ? PenLine
-      : BookOpen
+    : question.type === 'speech_check'
+      ? Mic
+      : question.type === 'picture_quiz'
+        ? ImageIcon
+        : question.type === 'fill_blank' || question.type === 'word_scramble'
+          ? PenLine
+          : BookOpen
+
+  const startVoiceCapture = () => {
+    const w = window as unknown as {
+      SpeechRecognition?: new () => SpeechRecognitionInstance
+      webkitSpeechRecognition?: new () => SpeechRecognitionInstance
+    }
+    const Recognition = w.SpeechRecognition || w.webkitSpeechRecognition
+    if (!Recognition) {
+      setSpeechFallbackTyping(true)
+      return
+    }
+    try {
+      const rec = new Recognition()
+      speechRecRef.current = rec
+      rec.lang = LANGUAGE_VOICE_MAP[currentLanguage] || 'en-US'
+      rec.interimResults = false
+      rec.maxAlternatives = 1
+      setListeningMic(true)
+
+      rec.onresult = (event) => {
+        const transcript = event.results[0]?.[0]?.transcript || ''
+        const res = scorePronunciation(transcript, cleanTarget || question.prompt)
+        setSpokenResult({
+          transcript,
+          score: res.score,
+          passed: res.passed
+        })
+        setAnswer(transcript)
+      }
+      rec.onerror = () => {
+        setListeningMic(false)
+      }
+      rec.onend = () => {
+        setListeningMic(false)
+      }
+      rec.start()
+    } catch {
+      setListeningMic(false)
+      setSpeechFallbackTyping(true)
+    }
+  }
 
   const displayImage = question.imageUrl || imageUrl
 
@@ -242,7 +338,12 @@ export function QuestionForm({
         {/* Speed Challenge Toggle */}
         <button
           type="button"
-          onClick={() => setSpeedChallenge((prev) => !prev)}
+          onClick={() => {
+            setSpeedChallenge((prev) => {
+              if (!prev) setTimeLeft(15)
+              return !prev
+            })
+          }}
           className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold transition-all cursor-pointer border ${
             speedChallenge
               ? 'bg-amber-500/15 border-amber-500 text-amber-600 dark:text-amber-400 shadow-sm'
@@ -360,8 +461,85 @@ export function QuestionForm({
         </div>
       )}
 
-      {/* Answer Options (Multiple Choice or Typing / Tile Mode) */}
-      {question.options.length ? (
+      {/* Speech Recognition Pronunciation Exercise */}
+      {isSpeechCheck ? (
+        <div className="my-4 p-5 rounded-2xl bg-card/70 border border-border/60 text-center space-y-3">
+          <p className="text-base font-bold text-foreground">
+            {cleanTarget || question.prompt}
+            {ipa && <span className="ml-2 text-xs font-normal text-muted-foreground">{ipa}</span>}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Nghĩa: <strong className="text-foreground">{question.prompt}</strong>
+          </p>
+          <div className="flex items-center justify-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void playTTS(cleanTarget || question.prompt, currentLanguage, 0.85)}
+              className="rounded-xl text-xs gap-1.5 cursor-pointer"
+            >
+              <Volume2 className="w-3.5 h-3.5 text-[#FD5F01]" />
+              Nghe mẫu (0.85x)
+            </Button>
+            {hasSpeechRecognition && !feedback && (
+              <Button
+                type="button"
+                onClick={startVoiceCapture}
+                disabled={listeningMic}
+                className={`rounded-xl px-4 h-9 text-xs font-bold gap-2 cursor-pointer ${
+                  listeningMic
+                    ? 'bg-rose-500 text-white animate-pulse'
+                    : 'bg-[#FD5F01] hover:bg-[#e05401] text-white'
+                }`}
+              >
+                {listeningMic ? (
+                  <>
+                    <MicOff className="w-4 h-4" />
+                    Đang nghe…
+                  </>
+                ) : (
+                  <>
+                    <Mic className="w-4 h-4" />
+                    Bấm để đọc từ
+                  </>
+                )}
+              </Button>
+            )}
+          </div>
+
+          {spokenResult && (
+            <div className="p-2.5 rounded-xl bg-muted/50 text-xs space-y-1">
+              <div>
+                Bạn đã đọc: <strong>"{spokenResult.transcript}"</strong>
+              </div>
+              <div
+                className={
+                  spokenResult.passed
+                    ? 'text-emerald-600 dark:text-emerald-400 font-bold'
+                    : 'text-amber-600 dark:text-amber-400 font-bold'
+                }
+              >
+                Độ chuẩn xác: {spokenResult.score}% {spokenResult.passed ? '(Đạt!)' : '(Thử đọc lại hoặc gõ từ)'}
+              </div>
+            </div>
+          )}
+
+          {!feedback && (
+            <div>
+              <button
+                type="button"
+                onClick={() => setSpeechFallbackTyping(true)}
+                className="text-[11px] text-muted-foreground underline hover:text-foreground cursor-pointer"
+              >
+                {hasSpeechRecognition
+                  ? 'Đang ở nơi ồn? Chuyển sang gõ từ'
+                  : 'Trình duyệt không hỗ trợ Micro — Chuyển sang gõ từ'}
+              </button>
+            </div>
+          )}
+        </div>
+      ) : question.options.length ? (
         <fieldset className="answer-options" disabled={pending || !!feedback}>
           <legend className="sr-only">Chọn câu trả lời</legend>
           {question.options.map((option, i) => (

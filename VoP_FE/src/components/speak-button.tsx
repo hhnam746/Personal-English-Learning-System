@@ -7,34 +7,29 @@ export function SpeakButton({
   term,
   audioUrl,
   text,
-  language = 'en'
+  language = 'en',
+  rate
 }: {
   term: string
   audioUrl?: string | null
   text?: string
   language?: string
+  rate?: number
 }) {
   const speak = async () => {
-    // 1. If explicit valid audio URL is provided, try playing it
-    if (audioUrl) {
+    if (audioUrl && (!rate || rate >= 0.95)) {
       try {
         await new Audio(audioUrl).play()
         return
       } catch {
-        // Fall back to TTS
+        // Fall back to Web Speech API TTS
       }
     }
 
-    // 2. Play using multi-language Web Speech API
     try {
-      await playTTS(term, language)
+      await playTTS(term, language, rate)
     } catch {
-      // 3. Fallback to server endpoint if present
-      try {
-        await new Audio(`/api/pronunciation?term=${encodeURIComponent(term)}`).play()
-      } catch {
-        toast.error('Thiết bị chưa hỗ trợ phát âm ngôn ngữ này.')
-      }
+      toast.error('Thiết bị chưa hỗ trợ phát âm ngôn ngữ này.')
     }
   }
 

@@ -26,6 +26,7 @@ import { BrainBlob } from '@/components/organic-brain'
 import { useWordDialog } from '@/features/vocabularies/hooks/use-word-dialog'
 import type { Dashboard } from '../types'
 import { ActivityChart } from './activity-chart'
+import { DailyMissionWidget } from './daily-mission-widget'
 import { GoldenTimeWidget } from './golden-time-widget'
 import { StreakWidget } from './streak-widget'
 import { MochiMemoryTiers } from './mochi-memory-tiers'
@@ -51,7 +52,18 @@ export function DashboardContent({
   )
   return (
     <div className="dashboard-composition">
-      <GoldenTimeWidget dueCount={data.dueMeanings} newCount={data.newMeanings} />
+      <DailyMissionWidget
+        profile={data.dailyProfile}
+        dueCount={data.dueMeanings}
+        newCount={data.newMeanings}
+      />
+      <GoldenTimeWidget
+        dueCount={data.dueMeanings}
+        newCount={data.newMeanings}
+        leechCount={data.leechCount}
+        forecast={data.forecast}
+        reminderHour={data.dailyProfile?.reminderHour}
+      />
       <div className="dashboard-top">
         <SummaryBlob className="vocabulary-summary">
           <h2>Tổng số từ vựng</h2>

@@ -17,8 +17,11 @@ import {
   BookOpen,
   Zap,
   Layers,
-  ChartNoAxesColumn
+  ChartNoAxesColumn,
+  WifiOff
 } from 'lucide-react'
+import { toast } from 'sonner'
+import { flushOfflineQueue } from '@/lib/supabase-helpers'
 import { motion } from 'motion/react'
 import { flushSync } from 'react-dom'
 import recallMark from '@/assets/recall-mark.png'
@@ -45,8 +48,29 @@ export default function WorkspaceLayout() {
   const location = useLocation()
   const navigate = useNavigate()
   const [search, setSearch] = useState('')
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  )
   const searchInput = useRef<HTMLInputElement>(null)
   const themeTransition = useRef<ViewTransition | null>(null)
+
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true)
+      void flushOfflineQueue().then((synced) => {
+        if (synced > 0) {
+          toast.success(`Đã kết nối lại và đồng bộ ${synced} lượt ôn offline!`)
+        }
+      })
+    }
+    const handleOffline = () => setIsOnline(false)
+    window.addEventListener('online', handleOnline)
+    window.addEventListener('offline', handleOffline)
+    return () => {
+      window.removeEventListener('online', handleOnline)
+      window.removeEventListener('offline', handleOffline)
+    }
+  }, [])
   const changeTheme = (event: MouseEvent<HTMLButtonElement>) => {
     themeTransition.current?.skipTransition()
     if (
@@ -209,6 +233,15 @@ export default function WorkspaceLayout() {
             </div>
           </header>
           <main id="main" tabIndex={-1}>
+            {!isOnline && (
+              <div
+                role="status"
+                className="mb-4 px-4 py-2.5 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs font-semibold flex items-center gap-2"
+              >
+                <WifiOff className="w-4 h-4 shrink-0" />
+                Bạn đang ngoại tuyến — các lượt lật thẻ Flashcard sẽ được lưu tạm và tự đồng bộ khi có mạng.
+              </div>
+            )}
             <div className="page-transition" key={location.pathname}>
               <Outlet />
             </div>

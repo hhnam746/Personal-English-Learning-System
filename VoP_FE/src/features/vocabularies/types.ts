@@ -35,6 +35,9 @@ export interface Vocabulary {
   nextReviewAt: string | null
   isSuspended: boolean
   mixedLevels?: boolean
+  lapses?: number
+  easeFactor?: number
+  isLeech?: boolean
 }
 
 export interface VocabularyInput {
@@ -54,6 +57,7 @@ export interface VocabularyFilters {
   language?: string
   level?: number
   dueOnly?: boolean
+  leechOnly?: boolean
   sort?: string
   page?: number
   pageSize?: number

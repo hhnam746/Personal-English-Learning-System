@@ -21,6 +21,7 @@ import { useQuery } from '@tanstack/react-query'
 import progressService from '@/features/progress/services'
 import { useDashboard } from '@/features/dashboard/hooks/use-dashboard'
 import { usePractice } from '@/features/practice/hooks/use-practice'
+import type { PracticeFocusMode } from '@/features/practice/services'
 import { WordHistory } from '@/features/vocabularies/components/word-history'
 import { QuestionForm } from '@/features/practice/components/question-form'
 export function PracticeWorkspace() {
@@ -28,7 +29,16 @@ export function PracticeWorkspace() {
   const [params, setParams] = useSearchParams()
   const id = params.get('session') || ''
   const questions = params.get('questions') === '1'
-  const [audio, setAudio] = useState(false)
+  const [audio, setAudio] = useState(true)
+  const [speaking, setSpeaking] = useState(() => {
+    if (typeof window === 'undefined') return false
+    const w = window as unknown as {
+      SpeechRecognition?: unknown
+      webkitSpeechRecognition?: unknown
+    }
+    return Boolean(w.SpeechRecognition || w.webkitSpeechRecognition)
+  })
+  const [focusMode, setFocusMode] = useState<PracticeFocusMode>('smart')
   const [confirmQuit, setConfirmQuit] = useState(false)
   const quitButton = useRef<HTMLButtonElement>(null)
   const data = usePractice(id, questions)
@@ -93,15 +103,45 @@ export function PracticeWorkspace() {
                 <strong>{dashboard.data?.newMeanings ?? '—'}</strong> nghĩa chưa học
               </span>
               <span>
-                <strong>{audio ? 4 : 2}</strong> dạng bài hỗ trợ
+                <strong>{audio ? (speaking ? 7 : 6) : 4}</strong> dạng bài hỗ trợ
               </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5 my-2">
+              {(
+                [
+                  ['smart', 'Thông minh'],
+                  ['due', 'Thời điểm vàng'],
+                  ['leech', 'Từ hay quên'],
+                  ['new', 'Từ mới']
+                ] as const
+              ).map(([modeKey, label]) => (
+                <button
+                  key={modeKey}
+                  type="button"
+                  onClick={() => setFocusMode(modeKey)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+                    focusMode === modeKey
+                      ? 'bg-[#FD5F01] text-white border-[#FD5F01] shadow-sm'
+                      : 'bg-card/60 text-muted-foreground border-border/60 hover:text-foreground'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
             <label className="audio-setting">
               <Checkbox
                 checked={audio}
                 onCheckedChange={(checked) => setAudio(checked === true)}
               />{' '}
-              Bật câu hỏi nghe khi có âm thanh offline
+              Bật câu hỏi nghe (Web Speech TTS đa ngôn ngữ)
+            </label>
+            <label className="audio-setting">
+              <Checkbox
+                checked={speaking}
+                onCheckedChange={(checked) => setSpeaking(checked === true)}
+              />{' '}
+              Bật bài kiểm tra phát âm bằng Micro
             </label>
             <Button
               className="btn btn-primary"
@@ -111,13 +151,19 @@ export function PracticeWorkspace() {
                 data.latest.isError ||
                 pending ||
                 !dashboard.data ||
-                dashboard.data.dueMeanings + dashboard.data.availableNewMeanings === 0
+                dashboard.data.totalWords === 0
               }
               onClick={() =>
-                data.start.mutate(audio, {
-                  onSuccess: (s) => {
-                    data.answer.reset()
-                    setSession(s.id)
+                data.start.mutate(
+                  {
+                    audioEnabled: audio,
+                    speakingEnabled: speaking,
+                    focusMode
+                  },
+                  {
+                    onSuccess: (s) => {
+                      data.answer.reset()
+                      setSession(s.id)
                     setParams({ session: s.id })
                   }
                 })

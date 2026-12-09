@@ -431,3 +431,246 @@ export const STARTER_DECKS: Record<TargetLanguage, VocabularyInput[]> = {
     }
   ]
 }
+
+
+export interface TopicDeck {
+  id: string
+  title: string
+  description: string
+  items: VocabularyInput[]
+}
+
+export const TOPIC_DECKS: Record<TargetLanguage, TopicDeck[]> = {
+  en: [
+    {
+      id: 'en-core',
+      title: 'IELTS & Giao tiếp cốt lõi',
+      description: 'Những từ vựng giàu sức biểu đạt dùng hằng ngày và trong bài thi.',
+      items: [
+        ...STARTER_DECKS.en,
+        {
+          term: 'ubiquitous',
+          language: 'en',
+          ipa: '/juːˈbɪk.wɪ.təs/',
+          audioUrl: null,
+          imageUrl: 'https://images.unsplash.com/photo-1519389950473-47ba0277781c?w=400&auto=format&fit=crop&q=80',
+          meanings: [
+            {
+              meaningVi: 'Phổ biến khắp mọi nơi',
+              partOfSpeech: 'adjective',
+              ipaOverride: null,
+              examples: [
+                {
+                  sentenceEn: 'Smartphones have become ubiquitous in modern daily life.',
+                  sentenceVi: 'Điện thoại thông minh đã trở nên phổ biến khắp mọi nơi trong đời sống hiện đại.',
+                  clozeSentenceEn: 'Smartphones have become ________ in modern daily life.',
+                  clozeAnswer: 'ubiquitous',
+                  clozeConfirmed: true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          term: 'momentum',
+          language: 'en',
+          ipa: '/məʊˈmen.təm/',
+          audioUrl: null,
+          imageUrl: 'https://images.unsplash.com/photo-1461896836934-ffe607ba8211?w=400&auto=format&fit=crop&q=80',
+          meanings: [
+            {
+              meaningVi: 'Đà tiến triển, động lực',
+              partOfSpeech: 'noun',
+              ipaOverride: null,
+              examples: [
+                {
+                  sentenceEn: 'Daily small reviews build unstoppable learning momentum.',
+                  sentenceVi: 'Những lượt ôn nhỏ mỗi ngày tạo nên đà học tập không thể ngăn cản.',
+                  clozeSentenceEn: 'Daily small reviews build unstoppable learning ________.',
+                  clozeAnswer: 'momentum',
+                  clozeConfirmed: true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          term: 'articulate',
+          language: 'en',
+          ipa: '/ɑːˈtɪk.jə.lət/',
+          audioUrl: null,
+          meanings: [
+            {
+              meaningVi: 'Diễn đạt rõ ràng, mạch lạc',
+              partOfSpeech: 'verb',
+              ipaOverride: null,
+              examples: [
+                {
+                  sentenceEn: 'She can articulate complex ideas in simple words.',
+                  sentenceVi: 'Cô ấy có thể diễn đạt các ý tưởng phức tạp bằng ngôn từ đơn giản.',
+                  clozeSentenceEn: 'She can ________ complex ideas in simple words.',
+                  clozeAnswer: 'articulate',
+                  clozeConfirmed: true
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      id: 'en-office',
+      title: 'Công sở & Productivity',
+      description: 'Từ vựng họp hành, lập kế hoạch và phản hồi chuyên nghiệp.',
+      items: [
+        {
+          term: 'prioritize',
+          language: 'en',
+          ipa: '/praɪˈɒr.ɪ.taɪz/',
+          audioUrl: null,
+          meanings: [
+            {
+              meaningVi: 'Ưu tiên hàng đầu',
+              partOfSpeech: 'verb',
+              ipaOverride: null,
+              examples: [
+                {
+                  sentenceEn: 'Always prioritize due words during your morning review.',
+                  sentenceVi: 'Hãy luôn ưu tiên các từ đến hạn trong lượt ôn buổi sáng.',
+                  clozeSentenceEn: 'Always ________ due words during your morning review.',
+                  clozeAnswer: 'prioritize',
+                  clozeConfirmed: true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          term: 'streamline',
+          language: 'en',
+          ipa: '/ˈstriːm.laɪn/',
+          audioUrl: null,
+          meanings: [
+            {
+              meaningVi: 'Tinh gọn, hợp lý hóa quy trình',
+              partOfSpeech: 'verb',
+              ipaOverride: null,
+              examples: [
+                {
+                  sentenceEn: 'We streamlined the onboarding flow to save user time.',
+                  sentenceVi: 'Chúng tôi đã tinh gọn quy trình khởi tạo để tiết kiệm thời gian cho người dùng.',
+                  clozeSentenceEn: 'We ________ the onboarding flow to save user time.',
+                  clozeAnswer: 'streamline',
+                  clozeConfirmed: true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          term: 'milestone',
+          language: 'en',
+          ipa: '/ˈmaɪl.stəʊn/',
+          audioUrl: null,
+          imageUrl: 'https://images.unsplash.com/photo-1519834785169-98be25ec3f84?w=400&auto=format&fit=crop&q=80',
+          meanings: [
+            {
+              meaningVi: 'Cột mốc quan trọng',
+              partOfSpeech: 'noun',
+              ipaOverride: null,
+              examples: [
+                {
+                  sentenceEn: 'Reaching a 30-day streak is a proud milestone.',
+                  sentenceVi: 'Đạt chuỗi 30 ngày liên tiếp là một cột mốc đáng tự hào.',
+                  clozeSentenceEn: 'Reaching a 30-day streak is a proud ________.',
+                  clozeAnswer: 'milestone',
+                  clozeConfirmed: true
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  ja: [
+    {
+      id: 'ja-n5',
+      title: 'JLPT N5 Cốt lõi',
+      description: 'Kanji & từ vựng thiết yếu kèm Furigana chuẩn.',
+      items: STARTER_DECKS.ja
+    },
+    {
+      id: 'ja-daily',
+      title: 'Đời sống Nhật Bản hằng ngày',
+      description: 'Từ vựng giao tiếp tự nhiên khi sinh sống và du lịch tại Nhật.',
+      items: [
+        {
+          term: 'ありがとう',
+          language: 'ja',
+          phoneticReading: 'arigatou',
+          scriptType: 'Hiragana',
+          ipa: '/a.ɾi.ɡa.toː/',
+          audioUrl: null,
+          meanings: [
+            {
+              meaningVi: 'Cảm ơn',
+              partOfSpeech: 'phrase',
+              ipaOverride: null,
+              examples: [
+                {
+                  sentenceEn: '毎日手伝ってくれてありがとう。',
+                  sentenceVi: 'Cảm ơn bạn vì đã giúp đỡ mỗi ngày.',
+                  clozeSentenceEn: '毎日手伝ってくれて________。',
+                  clozeAnswer: 'ありがとう',
+                  clozeConfirmed: true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          term: '電車',
+          language: 'ja',
+          phoneticReading: 'でんしゃ (densha)',
+          scriptType: 'Kanji',
+          ipa: '/deɴ.ɕa/',
+          audioUrl: null,
+          imageUrl: 'https://images.unsplash.com/photo-1503899036084-c55cdd92da26?w=400&auto=format&fit=crop&q=80',
+          meanings: [
+            {
+              meaningVi: 'Tàu điện',
+              partOfSpeech: 'noun',
+              ipaOverride: null,
+              examples: [
+                {
+                  sentenceEn: '電車で会社に行きます。',
+                  sentenceVi: 'Tôi đi đến công ty bằng tàu điện.',
+                  clozeSentenceEn: '________で会社に行きます。',
+                  clozeAnswer: '電車',
+                  clozeConfirmed: true
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  es: [
+    {
+      id: 'es-travel',
+      title: 'Giao tiếp & Du lịch Tây Ban Nha',
+      description: 'Các cụm từ & danh từ phổ biến nhất để bắt đầu giao tiếp.',
+      items: STARTER_DECKS.es
+    }
+  ],
+  it: [
+    {
+      id: 'it-culture',
+      title: 'Giao tiếp & Văn hóa Ý',
+      description: 'Từ vựng sinh động kèm âm tiết & ngữ cảnh thực tế.',
+      items: STARTER_DECKS.it
+    }
+  ]
+}

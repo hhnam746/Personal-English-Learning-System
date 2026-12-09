@@ -1,3 +1,6 @@
+import type { GoldenTimeForecast } from '@/lib/srs-engine'
+import type { DailyProfileSummary } from './daily-profile.service'
+
 export interface DailyActivity {
   date: string
   assessmentAnswers: number
@@ -5,7 +8,9 @@ export interface DailyActivity {
   reinforcementAnswers: number
   flashcardReviews: number
   completedSessions: number
+  xpEarned?: number
 }
+
 export interface Dashboard {
   totalWords: number
   totalMeanings: number
@@ -16,6 +21,9 @@ export interface Dashboard {
   newMeanings: number
   availableNewMeanings: number
   dueMeanings: number
+  leechCount?: number
+  forecast?: GoldenTimeForecast
+  dailyProfile?: DailyProfileSummary
   levels: { level: number; count: number }[]
   assessmentAnswers: number
   correctAssessments: number

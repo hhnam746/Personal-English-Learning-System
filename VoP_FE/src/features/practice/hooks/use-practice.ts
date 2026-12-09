@@ -1,10 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { apiError } from '@/shared/api-error'
+import { useLanguageStore } from '@/lib/zustand/language.store'
 import service from '../services'
 import vocabularyService from '@/features/vocabularies/services'
+
 export function usePractice(id: string, questions: boolean) {
   const client = useQueryClient()
+  const { currentLanguage } = useLanguageStore()
   const refresh = async () => {
     await Promise.all([
       client.invalidateQueries({ queryKey: ['dashboard'] }),
@@ -14,7 +17,7 @@ export function usePractice(id: string, questions: boolean) {
   }
   const error = (e: unknown) => toast.error(apiError(e))
   const latest = useQuery({
-    queryKey: ['practice', 'latest'],
+    queryKey: ['practice', 'latest', currentLanguage],
     queryFn: service.latest,
     enabled: !id,
     staleTime: 0
@@ -35,7 +38,9 @@ export function usePractice(id: string, questions: boolean) {
             return {
               ...word,
               id: w.id,
-              meanings: w.meaningId ? word.meanings.filter(m => m.id === w.meaningId) : word.meanings
+              meanings: w.meaningId
+                ? word.meanings.filter((m) => m.id === w.meaningId)
+                : word.meanings
             }
           }
         )

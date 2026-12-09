@@ -10,8 +10,10 @@ import {
 } from '@/components/ui/select'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Search, Pencil, Trash2, Sparkles } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
+import { Search, Pencil, Trash2, Sparkles, Upload, AlertTriangle } from 'lucide-react'
 import { toast } from 'sonner'
+import { queryKeys } from '@/lib/query-keys'
 import { Input } from '@/components/ui/input'
 import { useDashboard } from '@/features/dashboard/hooks/use-dashboard'
 import { Button } from '@/components/ui/button'
@@ -21,6 +23,7 @@ import { useVocabularies } from '@/features/vocabularies/hooks/use-vocabularies'
 import { useWordDialog } from '@/features/vocabularies/hooks/use-word-dialog'
 import { useLanguageStore, SUPPORTED_LANGUAGES } from '@/lib/zustand/language.store'
 import { STARTER_DECKS } from '@/features/vocabularies/data/starter-decks'
+import { BulkImportDialog } from '@/features/vocabularies/components/bulk-import-dialog'
 import vocabularyService from '@/features/vocabularies/services'
 export default function LibraryPage() {
   const [now, setNow] = useState(() => Date.now())
@@ -34,6 +37,8 @@ export default function LibraryPage() {
   const search = params.get('search') || ''
   const sort = params.get('sort') || 'recent'
   const page = Math.min(100000, Math.max(1, Number(params.get('page')) || 1))
+  const client = useQueryClient()
+  const [bulkOpen, setBulkOpen] = useState(false)
   const level = /^[0-5]$/.test(filter) ? Number(filter) : undefined
   const dashboard = useDashboard(7)
   const { currentLanguage } = useLanguageStore()
@@ -42,6 +47,7 @@ export default function LibraryPage() {
     level,
     language: currentLanguage,
     dueOnly: filter === 'due',
+    leechOnly: filter === 'leech',
     sort: ['recent', 'alpha', 'level'].includes(sort) ? sort : 'recent',
     page,
     pageSize: 20
@@ -59,11 +65,12 @@ export default function LibraryPage() {
     if (!deck || deck.length === 0) return
     setLoadingStarters(true)
     try {
-      for (const item of deck) {
-        await vocabularyService.save({ data: item })
-      }
-      toast.success(`Đã nạp ${deck.length} từ vựng mẫu ${activeLang.label} thành công!`)
-      void query.refetch()
+      const { added } = await vocabularyService.saveMany(deck)
+      toast.success(`Đã nạp ${added} từ vựng mẫu ${activeLang.label} thành công!`)
+      await Promise.all([
+        client.invalidateQueries({ queryKey: queryKeys.vocabularies }),
+        client.invalidateQueries({ queryKey: ['dashboard'] })
+      ])
     } catch {
       toast.error('Không thể nạp bộ từ mẫu.')
     } finally {
@@ -94,12 +101,22 @@ export default function LibraryPage() {
   }, [query.data, query.isPlaceholderData, page, params, setParams])
   return (
     <>
-      <div className="page-heading">
+      <div className="page-heading flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1>Kho từ vựng</h1>
-          <p>Thêm, tìm kiếm và chỉnh sửa từ đã lưu.</p>
+          <p>Thêm, tra từ thông minh, nạp bộ chủ đề và ôn tập theo Thời điểm vàng.</p>
         </div>
+        <Button
+          type="button"
+          variant="outline"
+          className="glass-control gap-2 cursor-pointer"
+          onClick={() => setBulkOpen(true)}
+        >
+          <Upload className="w-4 h-4 text-[#FD5F01]" />
+          Nạp bộ từ / Import nhanh
+        </Button>
       </div>
+      <BulkImportDialog open={bulkOpen} onOpenChange={setBulkOpen} />
       <div className="library-tools">
         <label className="search-input glass-control">
           <Search className="icon" />
@@ -139,6 +156,7 @@ export default function LibraryPage() {
           {[
             ['', 'Tất cả'],
             ['due', 'Đến hạn'],
+            ['leech', 'Hay quên'],
             ['0', 'Chưa học'],
             ...[1, 2, 3, 4, 5].map((l) => [String(l), `Level ${l}`])
           ].map(([value, label]) => (
@@ -205,10 +223,21 @@ export default function LibraryPage() {
                         {word.meanings.map((m) => m.meaningVi).join('; ')}
                       </td>
                       <td>
-                        <span className={`level-tag level-${word.level}`}>
-                          <span aria-hidden="true" />
-                          {word.mixedLevels ? 'Nhiều Level' : word.level ? `Level ${word.level}` : 'Chưa học'}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className={`level-tag level-${word.level}`}>
+                            <span aria-hidden="true" />
+                            {word.mixedLevels ? 'Nhiều Level' : word.level ? `Level ${word.level}` : 'Chưa học'}
+                          </span>
+                          {word.isLeech && (
+                            <span
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-400"
+                              title={`Đã quên ${word.lapses ?? 0} lần`}
+                            >
+                              <AlertTriangle className="w-3 h-3" />
+                              Khó nhớ
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td>
                         <span

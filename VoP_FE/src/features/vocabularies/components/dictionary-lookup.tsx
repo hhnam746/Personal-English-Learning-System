@@ -1,47 +1,23 @@
 import { useEffect, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api } from '@/lib/axios'
+import { useQuery } from '@tanstack/react-query'
+import { Sparkles, BookmarkPlus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
+import { SpeakButton } from '@/components/speak-button'
 import {
-  Combobox,
-  ComboboxInput,
-  ComboboxItem,
-  ComboboxList
-} from '@/components/ui/combobox'
+  lookupWordOnline,
+  type EnrichedWordResult
+} from '@/lib/dictionary-enrich'
+import {
+  SUPPORTED_LANGUAGES,
+  useLanguageStore
+} from '@/lib/zustand/language.store'
 import type { VocabularyInput } from '../types'
-import vocabularyService from '../services'
 import { partOfSpeechLabel } from '../part-of-speech'
-import { apiError } from '@/shared/api-error'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue
-} from '@/components/ui/select'
-import { useWordDialog } from '../hooks/use-word-dialog'
+import { useVocabularyMutations } from '../hooks/use-vocabulary-mutations'
 
-interface Suggestion {
-  id: number
-  term: string
-  ipa: string | null
-  region: string | null
-  partsOfSpeech: string[]
-  meaningPreview: string | null
-}
-
-interface Entry {
-  word: Suggestion
-  meanings: {
-    definitionId: number
-    meaningVi: string
-    partOfSpeech: string | null
-    examples: string[]
-  }[]
-}
-
-const parts: Record<string, string> = {
+const PART_MAP: Record<string, string> = {
   N: 'noun',
   n: 'noun',
   V: 'verb',
@@ -63,325 +39,267 @@ export function DictionaryLookup({
   onManual: (term: string) => void
   onDirtyChange: (dirty: boolean) => void
 }) {
-  const dialog = useWordDialog()
-  const client = useQueryClient()
-  const [linkId, setLinkId] = useState('')
+  const { currentLanguage } = useLanguageStore()
+  const activeLang =
+    SUPPORTED_LANGUAGES.find((l) => l.code === currentLanguage) ||
+    SUPPORTED_LANGUAGES[0]
+  const { save } = useVocabularyMutations()
+
   const [text, setText] = useState(initialTerm)
-  const [query, setQuery] = useState('')
-  const [word, setWord] = useState<Suggestion | null>(null)
-  const [selected, setSelected] = useState<number[]>([])
+  const [query, setQuery] = useState(initialTerm.trim())
+  const [selectedWord, setSelectedWord] = useState<EnrichedWordResult | null>(null)
+  const [selectedSenses, setSelectedSenses] = useState<string[]>([])
+
   useEffect(() => {
-    const timer = window.setTimeout(() => setQuery(text.trim()), 180)
+    const timer = window.setTimeout(() => setQuery(text.trim()), 260)
     return () => window.clearTimeout(timer)
   }, [text])
+
   const search = useQuery({
-    queryKey: ['dictionary', 'search', query],
-    enabled: query.length > 0 && !word,
-    queryFn: async ({ signal }) =>
-      (
-        await api.get<Suggestion[]>('/dictionary/entries', {
-          params: { q: query },
-          signal
-        })
-      ).data,
+    queryKey: ['dictionary', 'online', currentLanguage, query],
+    enabled: query.length > 0 && !selectedWord,
+    queryFn: ({ signal }) => lookupWordOnline(query, currentLanguage, signal),
+    staleTime: 60_000,
     retry: false
   })
-  const detail = useQuery({
-    queryKey: ['dictionary', 'entry', word?.id],
-    enabled: !!word,
-    queryFn: async ({ signal }) =>
-      (await api.get<Entry>(`/dictionary/entries/${word?.id}`, { signal })).data
-  })
-  const personal = useQuery({
-    queryKey: ['vocabularies', 'dictionary-match', word?.term],
-    enabled: !!word,
-    queryFn: async ({ signal }) => {
-      const results = await vocabularyService.list(
-        {
-          exactTerm: word!.term,
-          pageSize: 1
-        },
-        signal
-      )
-      return results.items[0] ?? null
-    }
-  })
-  const link = useMutation({
-    mutationFn: async ({
-      id,
-      meaningId,
-      entryId,
-      definitionId
-    }: {
-      id: string
-      meaningId: string
-      entryId: number
-      definitionId: number
-    }) => {
-      await api.patch(
-        `/vocabularies/${id}/meanings/${meaningId}/dictionary-source`,
-        { entryId, definitionId }
-      )
-    },
-    onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: ['vocabularies'] })
-      setLinkId('')
-      setSelected([])
-    }
-  })
+
   useEffect(() => {
-    onDirtyChange(selected.length > 0 || link.isPending)
+    onDirtyChange(selectedSenses.length > 0)
     return () => onDirtyChange(false)
-  }, [selected.length, link.isPending, onDirtyChange])
-  const saved = personal.data
-  const term = text.trim()
-  const suggestions = !word && term && query === term ? (search.data ?? []) : []
+  }, [selectedSenses.length, onDirtyChange])
+
+  const results = search.data || []
+
+  const buildDraft = (): VocabularyInput | null => {
+    if (!selectedWord) return null
+    const chosen = selectedWord.senses.filter((s) =>
+      selectedSenses.includes(s.id)
+    )
+    if (!chosen.length) return null
+
+    return {
+      term: selectedWord.term,
+      language: selectedWord.language,
+      phoneticReading: selectedWord.phoneticReading,
+      ipa: selectedWord.ipa,
+      audioUrl: selectedWord.audioUrl,
+      imageUrl: selectedWord.imageUrl,
+      meanings: chosen.map((sense) => ({
+        meaningVi: sense.meaningVi,
+        partOfSpeech: sense.partOfSpeech
+          ? (PART_MAP[sense.partOfSpeech] ?? sense.partOfSpeech)
+          : null,
+        ipaOverride: null,
+        examples: sense.examples.map((sentenceEn) => ({
+          sentenceEn,
+          sentenceVi: null,
+          clozeSentenceEn: sentenceEn.toLowerCase().includes(selectedWord.term.toLowerCase())
+            ? sentenceEn.replace(new RegExp(selectedWord.term, 'gi'), '________')
+            : null,
+          clozeAnswer: sentenceEn.toLowerCase().includes(selectedWord.term.toLowerCase())
+            ? selectedWord.term
+            : null
+        }))
+      }))
+    }
+  }
+
+  const selectEntry = (entry: EnrichedWordResult) => {
+    setSelectedWord(entry)
+    setSelectedSenses(entry.senses[0] ? [entry.senses[0].id] : [])
+  }
+
   return (
     <div className="word-form-main">
-      <Combobox
-        inline
-        open
-        items={suggestions}
-        value={word}
-        inputValue={word?.term ?? text}
-        filter={null}
-        itemToStringLabel={(item: Suggestion) => item.term}
-        isItemEqualToValue={(a: Suggestion, b: Suggestion) => a.id === b.id}
-        onValueChange={(item: Suggestion | null) => {
-          setWord(item)
-          setSelected([])
-          setLinkId('')
+      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+        <span>
+          Tự động tra nghĩa, phiên âm & ví dụ ({activeLang.flag} {activeLang.label})
+        </span>
+      </div>
+
+      <Input
+        id="term"
+        aria-label={`Tra từ ${activeLang.label}`}
+        className="glass-control"
+        placeholder={
+          currentLanguage === 'ja'
+            ? 'Ví dụ: 猫 hoặc 食べる'
+            : currentLanguage === 'es'
+              ? 'Ví dụ: gracias, amigo'
+              : currentLanguage === 'it'
+                ? 'Ví dụ: grazie, amore'
+                : 'Ví dụ: resilient, serendipity'
+        }
+        value={selectedWord?.term ?? text}
+        maxLength={255}
+        onChange={(event) => {
+          setText(event.currentTarget.value)
+          setSelectedWord(null)
+          setSelectedSenses([])
         }}
-      >
-        <ComboboxInput
-          id="term"
-          aria-label="Tra từ tiếng Anh"
-          className="glass-control"
-          placeholder="Ví dụ: resilient"
-          maxLength={255}
-          showTrigger={false}
-          onChange={(event) => {
-            setText(event.currentTarget.value)
-            setWord(null)
-            setSelected([])
-          }}
-        />
-        {!word && (
-          <div className="glass-inset h-56">
-            {suggestions.length > 0 ? (
-              <ComboboxList className="h-full max-h-none overflow-y-auto p-1">
-                {(item: Suggestion) => {
-                  const labels = [
-                    ...new Set(
-                      item.partsOfSpeech.map((part) =>
-                        partOfSpeechLabel(parts[part] ?? part)
-                      )
-                    )
-                  ]
-                  return (
-                    <ComboboxItem
-                      key={item.id}
-                      value={item}
-                      className="grid items-start gap-x-4 gap-y-1 px-3 py-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"
-                    >
-                      <span className="min-w-0">
-                        <strong className="block break-words font-semibold">
-                          {item.term}
-                        </strong>
-                        {(item.ipa || labels.length > 0) && (
-                          <span className="muted flex flex-wrap gap-x-2 text-xs">
-                            {item.ipa && <span>{item.ipa}</span>}
-                            {labels.length > 0 && (
-                              <span>{labels.join(', ')}</span>
-                            )}
-                          </span>
-                        )}
-                      </span>
-                      {item.meaningPreview && (
-                        <span className="line-clamp-2 break-words">
-                          {item.meaningPreview}
-                        </span>
-                      )}
-                    </ComboboxItem>
-                  )
-                }}
-              </ComboboxList>
-            ) : (
-              <p
-                className="muted grid h-full place-items-center px-4 py-3 text-center"
-                role={
-                  term && query === term && search.isError ? 'alert' : 'status'
-                }
+      />
+
+      {!selectedWord && (
+        <div className="glass-inset min-h-44 max-h-56 overflow-y-auto p-2 space-y-1.5">
+          {!text.trim() ? (
+            <p className="muted grid h-40 place-items-center text-center text-xs px-4">
+              Gõ từ bất kỳ để tự động lấy nghĩa tiếng Việt, phiên âm IPA/Kana và phát âm.
+            </p>
+          ) : search.isPending || query !== text.trim() ? (
+            <p className="muted grid h-40 place-items-center text-center text-xs" role="status">
+              <span className="inline-flex items-center gap-2">
+                <Sparkles className="w-4 h-4 animate-spin text-[#FD5F01]" />
+                Đang tra từ điển thông minh…
+              </span>
+            </p>
+          ) : results.length > 0 ? (
+            results.map((item) => (
+              <button
+                key={`${item.language}-${item.term}`}
+                type="button"
+                onClick={() => selectEntry(item)}
+                className="w-full text-left rounded-xl p-2.5 hover:bg-accent/60 border border-transparent hover:border-border/60 transition-all flex items-start justify-between gap-3 cursor-pointer"
               >
-                {!term
-                  ? 'Chưa nhập từ'
-                  : query !== term || search.isPending || search.isFetching
-                    ? 'Đang tra từ…'
-                    : search.isError
-                      ? 'Không tra được từ điển. Bạn có thể nhập thủ công.'
-                      : 'Không tìm thấy từ'}
-              </p>
-            )}
-          </div>
-        )}
-      </Combobox>
-      {word && detail.isPending && <p role="status">Đang tải nghĩa…</p>}
-      {word && detail.isError && (
-        <p role="alert">Không tải được nghĩa. Bạn có thể nhập thủ công.</p>
-      )}
-      {word && detail.data && (
-        <fieldset className="word-form-main">
-          <legend>Chọn nghĩa muốn học</legend>
-          {word.ipa && <p className="muted">{word.ipa}</p>}
-          {[...detail.data.meanings]
-            .sort((a, b) =>
-              (a.partOfSpeech ?? '').localeCompare(b.partOfSpeech ?? '')
-            )
-            .map((sense) => {
-              const isSelected = selected.includes(sense.definitionId)
-              const alreadySaved = saved?.meanings.some(
-                (m) =>
-                  m.dictionaryEntryId === word.id &&
-                  m.dictionaryDefinitionId === sense.definitionId
-              )
-              return (
-                <label
-                  key={sense.definitionId}
-                  className="glass-inset flex items-start gap-3 p-3"
-                  data-selected={isSelected}
-                >
-                  <Checkbox
-                    checked={alreadySaved === true || isSelected}
-                    disabled={
-                      alreadySaved ||
-                      link.isPending ||
-                      (selected.length >= 30 && !isSelected)
-                    }
-                    onCheckedChange={(checked) =>
-                      setSelected((ids) =>
-                        checked === true
-                          ? [...ids, sense.definitionId]
-                          : ids.filter((id) => id !== sense.definitionId)
-                      )
-                    }
-                  />
-                  <span>
-                    {sense.meaningVi}
-                    {alreadySaved && (
-                      <small className="muted block">Đã lưu</small>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <strong className="font-semibold text-sm">{item.term}</strong>
+                    {item.ipa && (
+                      <span className="text-xs text-muted-foreground">{item.ipa}</span>
                     )}
-                    {sense.partOfSpeech && (
-                      <small className="muted block">
-                        {partOfSpeechLabel(
-                          parts[sense.partOfSpeech] ?? sense.partOfSpeech
-                        )}
-                      </small>
+                    {item.phoneticReading && (
+                      <span className="text-xs text-muted-foreground">
+                        {item.phoneticReading}
+                      </span>
                     )}
-                    {sense.examples[0] && (
-                      <small className="muted block">{sense.examples[0]}</small>
-                    )}
-                  </span>
-                </label>
-              )
-            })}
-        </fieldset>
-      )}
-      {saved && (
-        <div className="word-form-main">
-          <Button
-            type="button"
-            className="btn btn-secondary"
-            disabled={selected.length > 0 || link.isPending}
-            onClick={() => dialog.openEdit(saved.id)}
-          >
-            Sửa từ đã lưu
-          </Button>
-          {word &&
-            selected.length === 1 &&
-            saved.meanings.some((m) => !m.dictionaryEntryId) && (
-              <>
-                <Select
-                  value={linkId}
-                  onValueChange={setLinkId}
-                  disabled={link.isPending}
-                >
-                  <SelectTrigger
-                    className="glass-control"
-                    aria-label="Chọn nghĩa cá nhân để liên kết"
-                  >
-                    <SelectValue placeholder="Chọn nghĩa cá nhân để liên kết" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {saved.meanings
-                      .filter((m) => m.id && !m.dictionaryEntryId)
-                      .map((m) => (
-                        <SelectItem key={m.id} value={m.id!}>
-                          {m.meaningVi}
-                        </SelectItem>
-                      ))}
-                  </SelectContent>
-                </Select>
-                <Button
-                  type="button"
-                  className="btn btn-secondary"
-                  disabled={!linkId || link.isPending}
-                  onClick={() =>
-                    link.mutate({
-                      id: saved.id,
-                      meaningId: linkId,
-                      entryId: word.id,
-                      definitionId: selected[0]
-                    })
-                  }
-                >
-                  Liên kết nghĩa đã chọn với nguồn từ điển
-                </Button>
-                {link.isError && <p role="alert">{apiError(link.error)}</p>}
-              </>
-            )}
+                  </div>
+                  <p className="text-xs text-muted-foreground line-clamp-2 mt-0.5">
+                    {item.senses.map((s) => s.meaningVi).join(' · ')}
+                  </p>
+                </div>
+                <span className="text-[11px] font-semibold text-[#FD5F01] shrink-0">
+                  Chọn →
+                </span>
+              </button>
+            ))
+          ) : (
+            <p className="muted grid h-40 place-items-center text-center text-xs px-4" role="status">
+              Chưa tìm thấy gợi ý trực tuyến. Bạn có thể bấm "Nhập thủ công" bên dưới.
+            </p>
+          )}
         </div>
       )}
-      <div className="form-actions">
+
+      {selectedWord && (
+        <fieldset className="word-form-main">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <strong className="text-base">{selectedWord.term}</strong>
+              {selectedWord.ipa && (
+                <span className="muted ml-2 text-xs">{selectedWord.ipa}</span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <SpeakButton
+                term={selectedWord.term}
+                audioUrl={selectedWord.audioUrl}
+                language={selectedWord.language}
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setSelectedWord(null)
+                  setSelectedSenses([])
+                }}
+              >
+                Tra từ khác
+              </Button>
+            </div>
+          </div>
+
+          <legend className="text-xs text-muted-foreground mb-1">
+            Chọn các nghĩa muốn lưu vào kho
+          </legend>
+
+          {selectedWord.senses.map((sense) => {
+            const isSelected = selectedSenses.includes(sense.id)
+            return (
+              <label
+                key={sense.id}
+                className="glass-inset flex items-start gap-3 p-3 cursor-pointer"
+                data-selected={isSelected}
+              >
+                <Checkbox
+                  checked={isSelected}
+                  onCheckedChange={(checked) =>
+                    setSelectedSenses((ids) =>
+                      checked === true
+                        ? [...ids, sense.id]
+                        : ids.filter((id) => id !== sense.id)
+                    )
+                  }
+                />
+                <span className="text-sm">
+                  <strong className="block font-medium">{sense.meaningVi}</strong>
+                  {sense.definitionSrc && (
+                    <small className="muted block">{sense.definitionSrc}</small>
+                  )}
+                  {sense.partOfSpeech && (
+                    <small className="muted block">
+                      {partOfSpeechLabel(
+                        PART_MAP[sense.partOfSpeech] ?? sense.partOfSpeech
+                      )}
+                    </small>
+                  )}
+                  {sense.examples[0] && (
+                    <small className="muted block italic">"{sense.examples[0]}"</small>
+                  )}
+                </span>
+              </label>
+            )
+          })}
+        </fieldset>
+      )}
+
+      <div className="form-actions flex-wrap gap-2">
         <Button
           type="button"
           className="btn btn-secondary"
-          disabled={link.isPending || selected.length > 0}
-          onClick={() => onManual(word?.term ?? text)}
+          onClick={() => onManual(selectedWord?.term ?? text)}
         >
           Nhập thủ công
         </Button>
-        {word && detail.data && (
-          <Button
-            type="button"
-            className="btn btn-primary"
-            disabled={!selected.length || link.isPending}
-            onClick={() =>
-              onChoose({
-                term: word.term,
-                ipa: word.ipa,
-                audioUrl: null,
-                meanings: detail.data.meanings
-                  .filter((s) => selected.includes(s.definitionId))
-                  .map((sense) => ({
-                    dictionaryEntryId: word.id,
-                    dictionaryDefinitionId: sense.definitionId,
-                    meaningVi: sense.meaningVi,
-                    partOfSpeech: sense.partOfSpeech
-                      ? (parts[sense.partOfSpeech] ?? sense.partOfSpeech)
-                      : null,
-                    ipaOverride: null,
-                    examples: sense.examples.map((sentenceEn) => ({
-                      sentenceEn,
-                      sentenceVi: null,
-                      clozeSentenceEn: null,
-                      clozeAnswer: null
-                    }))
-                  }))
-              })
-            }
-          >
-            Chỉnh sửa trước khi lưu
-          </Button>
+        {selectedWord && (
+          <>
+            <Button
+              type="button"
+              className="btn btn-secondary"
+              disabled={!selectedSenses.length}
+              onClick={() => {
+                const draft = buildDraft()
+                if (draft) onChoose(draft)
+              }}
+            >
+              Chỉnh sửa chi tiết
+            </Button>
+            <Button
+              type="button"
+              className="btn btn-primary"
+              disabled={!selectedSenses.length || save.isPending}
+              onClick={async () => {
+                const draft = buildDraft()
+                if (!draft) return
+                await save.mutateAsync({ data: draft })
+                setText('')
+                setSelectedWord(null)
+                setSelectedSenses([])
+              }}
+            >
+              <BookmarkPlus className="w-4 h-4 mr-1" />
+              Lưu nhanh vào kho
+            </Button>
+          </>
         )}
       </div>
     </div>
