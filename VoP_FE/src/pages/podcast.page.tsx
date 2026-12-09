@@ -16,30 +16,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { LoadingState, ErrorState } from '@/components/query-state'
 import { useVocabularies } from '@/features/vocabularies/hooks/use-vocabularies'
 import { useLanguageStore, SUPPORTED_LANGUAGES } from '@/lib/zustand/language.store'
-import { playTTS } from '@/shared/audio-tts'
-
-function speakVietnamese(text: string, rate = 1): Promise<void> {
-  return new Promise((resolve) => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text.trim()) {
-      resolve()
-      return
-    }
-    try {
-      window.speechSynthesis.cancel()
-      const utterance = new SpeechSynthesisUtterance(text)
-      utterance.lang = 'vi-VN'
-      utterance.rate = rate
-      const voices = window.speechSynthesis.getVoices()
-      const viVoice = voices.find((v) => v.lang.toLowerCase().startsWith('vi'))
-      if (viVoice) utterance.voice = viVoice
-      utterance.onend = () => resolve()
-      utterance.onerror = () => resolve()
-      window.speechSynthesis.speak(utterance)
-    } catch {
-      resolve()
-    }
-  })
-}
+import { playTTS, stopAllTTS } from '@/shared/audio-tts'
 
 function waitMs(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
@@ -78,9 +55,7 @@ export default function PodcastPage() {
   useEffect(() => {
     return () => {
       runIdRef.current += 1
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel()
-      }
+      stopAllTTS()
     }
   }, [])
 
@@ -113,7 +88,11 @@ export default function PodcastPage() {
         const meaning = w.meanings[0]?.meaningVi
         if (meaning) {
           setPhase('meaning')
-          await speakVietnamese(meaning, Math.min(1.15, speed))
+          try {
+            await playTTS(meaning, 'vi', Math.min(1.15, speed))
+          } catch {
+            // Ignore Vietnamese TTS error
+          }
         }
         if (runIdRef.current !== myRunId) break
 
@@ -151,9 +130,7 @@ export default function PodcastPage() {
       if (runIdRef.current === myRunId) {
         runIdRef.current += 1
       }
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel()
-      }
+      stopAllTTS()
     }
   }, [playing, words, safeIndex, currentLanguage, speed, pauseSec, readExamples, loopDeck])
 
@@ -161,9 +138,7 @@ export default function PodcastPage() {
     runIdRef.current += 1
     setPlaying(false)
     setPhase('idle')
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel()
-    }
+    stopAllTTS()
   }
 
   const stepWord = (delta: number) => {

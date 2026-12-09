@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Layers, FileText, Sparkles, Check, Upload } from 'lucide-react'
+import { Layers, FileText, Sparkles, Check, Upload, BookOpen } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   Dialog,
@@ -17,7 +17,12 @@ import {
   SUPPORTED_LANGUAGES,
   useLanguageStore
 } from '@/lib/zustand/language.store'
-import { TOPIC_DECKS, type TopicDeck } from '../data/starter-decks'
+import { useVocabularies } from '../hooks/use-vocabularies'
+import {
+  TOPIC_DECKS,
+  type CefrLevelTag,
+  type TopicDeck
+} from '../data/starter-decks'
 import vocabularyService from '../services'
 import type { VocabularyInput } from '../types'
 
@@ -25,6 +30,15 @@ interface BulkImportDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
 }
+
+const CEFR_FILTERS: { key: 'ALL' | CefrLevelTag; label: string }[] = [
+  { key: 'ALL', label: 'Tất cả' },
+  { key: 'A1-A2', label: 'A1–A2' },
+  { key: 'B1', label: 'B1' },
+  { key: 'B2', label: 'B2' },
+  { key: 'C1', label: 'C1' },
+  { key: 'B2-C1', label: 'B2–C1' }
+]
 
 function parseBulkLines(raw: string, language: string): VocabularyInput[] {
   const lines = raw
@@ -83,15 +97,34 @@ export function BulkImportDialog({ open, onOpenChange }: BulkImportDialogProps) 
     SUPPORTED_LANGUAGES.find((l) => l.code === currentLanguage) ||
     SUPPORTED_LANGUAGES[0]
 
-  const decks = TOPIC_DECKS[currentLanguage] || []
+  const allDecks = TOPIC_DECKS[currentLanguage] || []
+  const [cefrFilter, setCefrFilter] = useState<'ALL' | CefrLevelTag>('ALL')
   const [tab, setTab] = useState<'topics' | 'paste'>('topics')
-  const [activeDeckId, setActiveDeckId] = useState<string>(decks[0]?.id || '')
+  const [activeDeckId, setActiveDeckId] = useState<string>(allDecks[0]?.id || '')
   const [selectedTerms, setSelectedTerms] = useState<Record<string, boolean>>({})
   const [rawText, setRawText] = useState('')
   const [importing, setImporting] = useState(false)
 
+  const existingQuery = useVocabularies(
+    { language: currentLanguage, page: 1, pageSize: 500 },
+    open
+  )
+
+  const savedSet = useMemo(() => {
+    const set = new Set<string>()
+    for (const v of existingQuery.data?.items || []) {
+      set.add(v.term.trim().toLowerCase())
+    }
+    return set
+  }, [existingQuery.data?.items])
+
+  const filteredDecks = useMemo(() => {
+    if (cefrFilter === 'ALL') return allDecks
+    return allDecks.filter((d) => d.cefr === cefrFilter)
+  }, [allDecks, cefrFilter])
+
   const activeDeck: TopicDeck | undefined =
-    decks.find((d) => d.id === activeDeckId) || decks[0]
+    filteredDecks.find((d) => d.id === activeDeckId) || filteredDecks[0]
 
   const parsedItems = useMemo(
     () => parseBulkLines(rawText, currentLanguage),
@@ -106,21 +139,17 @@ export function BulkImportDialog({ open, onOpenChange }: BulkImportDialogProps) 
     ])
   }
 
-  const handleImportDeck = async () => {
-    if (!activeDeck) return
-    const checked = activeDeck.items.filter(
-      (item) => selectedTerms[item.term] ?? true
-    )
-    if (!checked.length) {
-      toast.info('Hãy chọn ít nhất 1 từ vựng để nạp.')
+  const handleImportItems = async (itemsToImport: VocabularyInput[]) => {
+    if (!itemsToImport.length) {
+      toast.info('Tất cả từ trong lựa chọn này đã có sẵn trong kho của bạn!')
       return
     }
     setImporting(true)
     try {
-      const { added, skipped } = await vocabularyService.saveMany(checked)
+      const { added, skipped } = await vocabularyService.saveMany(itemsToImport)
       await refreshAll()
       toast.success(
-        `Đã thêm ${added} từ vào kho${skipped ? ` (${skipped} từ đã có sẵn được bỏ qua)` : ''}!`
+        `Đã nạp ${added} từ mới vào kho${skipped ? ` (bỏ qua ${skipped} từ đã có)` : ''}!`
       )
       onOpenChange(false)
     } catch (err) {
@@ -151,20 +180,33 @@ export function BulkImportDialog({ open, onOpenChange }: BulkImportDialogProps) 
     }
   }
 
+  const unimportedInDeck = useMemo(
+    () =>
+      (activeDeck?.items || []).filter(
+        (item) => !savedSet.has(item.term.trim().toLowerCase())
+      ),
+    [activeDeck, savedSet]
+  )
+
+  const totalCatalogWords = useMemo(
+    () => allDecks.reduce((acc, d) => acc + d.items.length, 0),
+    [allDecks]
+  )
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto glass-panel">
+      <DialogContent className="max-w-3xl max-h-[88vh] overflow-y-auto glass-panel">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Sparkles className="w-5 h-5 text-[#FD5F01]" />
-            Nạp nhanh kho từ vựng ({activeLang.flag} {activeLang.label})
+            Thư viện Khóa học A1–C1 & Import ({activeLang.flag} {activeLang.label})
           </DialogTitle>
           <DialogDescription>
-            Chọn bộ từ theo chủ đề hoặc dán danh sách từ từ Excel / Notion để nạp hàng loạt.
+            {totalCatalogWords} từ vựng chuẩn lộ trình từ căn bản tới nâng cao B2–C1, hoặc dán danh sách từ bên ngoài.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex p-1 rounded-xl bg-muted/60 border border-border/60 mb-3">
+        <div className="flex p-1 rounded-xl bg-muted/60 border border-border/60 mb-2">
           <button
             type="button"
             onClick={() => setTab('topics')}
@@ -175,7 +217,7 @@ export function BulkImportDialog({ open, onOpenChange }: BulkImportDialogProps) 
             }`}
           >
             <Layers className="w-3.5 h-3.5" />
-            Bộ chủ đề chọn lọc
+            Khóa học theo trình độ ({totalCatalogWords} từ)
           </button>
           <button
             type="button"
@@ -192,40 +234,87 @@ export function BulkImportDialog({ open, onOpenChange }: BulkImportDialogProps) 
         </div>
 
         {tab === 'topics' ? (
-          <div className="space-y-4">
-            <div className="flex flex-wrap gap-2">
-              {decks.map((deck) => (
-                <button
-                  key={deck.id}
-                  type="button"
-                  onClick={() => {
-                    setActiveDeckId(deck.id)
-                    setSelectedTerms({})
-                  }}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
-                    activeDeck?.id === deck.id
-                      ? 'border-[#FD5F01] bg-[#FD5F01]/10 text-[#FD5F01]'
-                      : 'border-border/70 bg-card/60 text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  {deck.title} ({deck.items.length})
-                </button>
-              ))}
+          <div className="space-y-3.5">
+            {/* CEFR Filter Row */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-bold text-muted-foreground mr-1">
+                Trình độ:
+              </span>
+              {CEFR_FILTERS.map((f) => {
+                const count =
+                  f.key === 'ALL'
+                    ? allDecks.length
+                    : allDecks.filter((d) => d.cefr === f.key).length
+                if (f.key !== 'ALL' && count === 0) return null
+                return (
+                  <button
+                    key={f.key}
+                    type="button"
+                    onClick={() => setCefrFilter(f.key)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-all ${
+                      cefrFilter === f.key
+                        ? 'bg-foreground text-background border-foreground'
+                        : 'bg-card/60 text-muted-foreground border-border/60 hover:text-foreground'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                )
+              })}
+            </div>
+
+            {/* Course Selector Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {filteredDecks.map((deck) => {
+                const savedCount = deck.items.filter((i) =>
+                  savedSet.has(i.term.trim().toLowerCase())
+                ).length
+                return (
+                  <button
+                    key={deck.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveDeckId(deck.id)
+                      setSelectedTerms({})
+                    }}
+                    className={`text-left p-2.5 rounded-xl border transition-all cursor-pointer ${
+                      activeDeck?.id === deck.id
+                        ? 'border-[#FD5F01] bg-[#FD5F01]/10'
+                        : 'border-border/70 bg-card/60 hover:bg-card'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-foreground line-clamp-1">
+                        {deck.title}
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-background/80 border border-border/60 shrink-0">
+                        {savedCount}/{deck.items.length}
+                      </span>
+                    </div>
+                  </button>
+                )
+              })}
             </div>
 
             {activeDeck && (
               <>
                 <p className="text-xs text-muted-foreground">{activeDeck.description}</p>
-                <div className="max-h-60 overflow-y-auto space-y-2 pr-1">
+                <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1">
                   {activeDeck.items.map((item) => {
-                    const checked = selectedTerms[item.term] ?? true
+                    const alreadySaved = savedSet.has(item.term.trim().toLowerCase())
+                    const checked = !alreadySaved && (selectedTerms[item.term] ?? true)
                     return (
                       <label
                         key={item.term}
-                        className="flex items-start gap-3 p-2.5 rounded-xl bg-muted/40 border border-border/50 cursor-pointer hover:bg-muted/70"
+                        className={`flex items-start gap-3 p-2.5 rounded-xl border text-xs ${
+                          alreadySaved
+                            ? 'bg-emerald-500/5 border-emerald-500/20 opacity-75'
+                            : 'bg-muted/40 border-border/50 cursor-pointer hover:bg-muted/70'
+                        }`}
                       >
                         <Checkbox
-                          checked={checked}
+                          checked={alreadySaved || checked}
+                          disabled={alreadySaved}
                           onCheckedChange={(val) =>
                             setSelectedTerms((prev) => ({
                               ...prev,
@@ -233,7 +322,7 @@ export function BulkImportDialog({ open, onOpenChange }: BulkImportDialogProps) 
                             }))
                           }
                         />
-                        <div className="min-w-0 flex-1 text-xs">
+                        <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2 flex-wrap">
                             <strong className="text-sm text-foreground">{item.term}</strong>
                             {item.phoneticReading && (
@@ -241,6 +330,11 @@ export function BulkImportDialog({ open, onOpenChange }: BulkImportDialogProps) 
                             )}
                             {item.ipa && (
                               <span className="text-muted-foreground">{item.ipa}</span>
+                            )}
+                            {alreadySaved && (
+                              <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                                Đã có
+                              </span>
                             )}
                           </div>
                           <p className="text-foreground/85 mt-0.5">
@@ -251,23 +345,37 @@ export function BulkImportDialog({ open, onOpenChange }: BulkImportDialogProps) 
                     )
                   })}
                 </div>
-                <div className="flex justify-end gap-2 pt-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => onOpenChange(false)}
-                  >
-                    Đóng
-                  </Button>
-                  <Button
-                    type="button"
-                    className="btn btn-primary cursor-pointer"
-                    disabled={importing}
-                    onClick={handleImportDeck}
-                  >
-                    <Check className="w-4 h-4 mr-1" />
-                    {importing ? 'Đang nạp…' : 'Nạp chủ đề này'}
-                  </Button>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/40">
+                  <span className="text-[11px] text-muted-foreground">
+                    Còn <strong className="text-foreground">{unimportedInDeck.length}</strong> từ chưa có trong kho của bạn
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={importing || unimportedInDeck.length === 0}
+                      onClick={() => void handleImportItems(unimportedInDeck.slice(0, 10))}
+                      className="cursor-pointer text-xs gap-1.5"
+                    >
+                      <BookOpen className="w-3.5 h-3.5 text-[#FD5F01]" />
+                      Nạp 10 từ mới tiếp theo
+                    </Button>
+                    <Button
+                      type="button"
+                      className="btn btn-primary cursor-pointer text-xs gap-1.5"
+                      disabled={importing || unimportedInDeck.length === 0}
+                      onClick={() =>
+                        void handleImportItems(
+                          unimportedInDeck.filter(
+                            (i) => selectedTerms[i.term] ?? true
+                          )
+                        )
+                      }
+                    >
+                      <Check className="w-4 h-4" />
+                      {importing ? 'Đang nạp…' : `Nạp hết (${unimportedInDeck.filter((i) => selectedTerms[i.term] ?? true).length} từ)`}
+                    </Button>
+                  </div>
                 </div>
               </>
             )}
